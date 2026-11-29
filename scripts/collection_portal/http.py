@@ -94,10 +94,13 @@ class PortalServer(ThreadingHTTPServer):
         oidc_provider=None,
         password_login=True,
         scanner=None,
+        ledger_db=None,
     ):
         if not password_login and oidc_provider is None:
             raise ValueError("비밀번호 로그인을 끄려면 OIDC 설정이 필요합니다.")
         self.db = db
+        # 02번 대장 DB(data_requests.db). 없으면 대외 제출 확인 시 자동 연계 안 함.
+        self.ledger_db = ledger_db
         self.secret = secrets.token_bytes(32)
         self.login_attempts = []
         self.integration_attempts = {}
@@ -901,7 +904,15 @@ class Handler(BaseHTTPRequestHandler):
                 store.not_found()
             if files and action not in ("prepare", "finalize"):
                 raise store.PortalError(400, "이 작업에는 파일을 첨부할 수 없습니다.")
-            store.change_request(conn, actor, request, form, action, files)
+            store.change_request(
+                conn,
+                actor,
+                request,
+                form,
+                action,
+                files,
+                ledger_db=self.portal.ledger_db,
+            )
             return self.redirect(f"/requests/{object_id}")
         if group == "assignments" and action in (
             "draft",

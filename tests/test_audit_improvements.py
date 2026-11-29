@@ -112,43 +112,186 @@ class TestAuditImprovements(unittest.TestCase):
         self.assertEqual(meta_2030["request_date"], "2030-01-01")
 
     def test_4_web_server_binds_to_localhost_and_restricts_cors(self):
-        """Audit Item 4: Verify web_server binds to 127.0.0.1 and restricts CORS."""
-        server_code = (SCRIPTS_DIR / "web_server.py").read_text(encoding="utf-8")
-        security_code = (SCRIPTS_DIR / "web" / "security.py").read_text(
-            encoding="utf-8"
+        """Audit Item 4 (behavioral): loopback bind + CORS/Host over real HTTP.
+
+        The old version grepped source text, which passes while behavior is
+        broken. This version boots the production handler on a loopback
+        ephemeral port and asserts on the live socket and responses.
+        """
+        import threading
+        from contextlib import closing
+        from http.client import HTTPConnection
+        from http.server import ThreadingHTTPServer
+
+        import web_server
+
+        tmp = Path(tempfile.mkdtemp(prefix="audit4_server_"))
+        self.addCleanup(shutil.rmtree, str(tmp), True)
+        orig = (
+            web_server.BASE_DIR,
+            web_server.DB_PATH,
+            web_server.JSON_PATH,
+            web_server._cached_ledger_service,
+            web_server._cached_service_key,
         )
-        self.assertRegex(
-            server_code, r"server_address\s*=\s*\(['\"\"]127\.0\.0\.1['\"]\s*,\s*p\)"
+        web_server.BASE_DIR = tmp
+        web_server.DB_PATH = tmp / "test_audit4.db"
+        web_server.JSON_PATH = tmp / "data_requests.json"
+        web_server._cached_ledger_service = None
+        web_server._cached_service_key = None
+
+        def _restore():
+            (
+                web_server.BASE_DIR,
+                web_server.DB_PATH,
+                web_server.JSON_PATH,
+                web_server._cached_ledger_service,
+                web_server._cached_service_key,
+            ) = orig
+
+        self.addCleanup(_restore)
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), web_server.RequestLedgerHandler)
+        worker = threading.Thread(target=server.serve_forever, daemon=True)
+        worker.start()
+        # 종료 순서: shutdown → join → close. close를 먼저 호출하면 select 중인
+        # 스레드가 죽어 다음 테스트가 오염될 수 있다.
+        self.addCleanup(server.server_close)
+        self.addCleanup(worker.join, 10)
+        self.addCleanup(server.shutdown)
+        port = server.server_port
+
+        def raw(method, path="/", body=None, headers=None):
+            with closing(HTTPConnection("127.0.0.1", port, timeout=10)) as conn:
+                conn.request(method, path, body=body, headers=headers or {})
+                resp = conn.getresponse()
+                data = resp.read()
+                return resp.status, resp.getheader("Access-Control-Allow-Origin"), data
+
+        # 1. The live socket is loopback-bound and serves loopback requests.
+        self.assertEqual(server.server_address[0], "127.0.0.1")
+        good_origin = "http://127.0.0.1:%d" % port
+        status, acao, _ = raw("OPTIONS", headers={"Origin": good_origin})
+        self.assertEqual(status, 200)
+
+        # 2. Same-server loopback origin is echoed; foreign origins are not.
+        self.assertEqual(acao, good_origin)
+        _, evil_acao, _ = raw("OPTIONS", headers={"Origin": "http://evil.example"})
+        self.assertIsNone(evil_acao)
+
+        # 3. Cross-origin writes are rejected before touching any store.
+        status, evil_post_acao, _ = raw(
+            "POST",
+            "/api/ledger",
+            body=b"{}",
+            headers={
+                "Content-Type": "application/json",
+                "Origin": "http://evil.example",
+            },
         )
-        self.assertNotIn("server_address = ('', port)", server_code)
-        self.assertNotIn('server_address = ("", port)', server_code)
-        self.assertIn("http://127.0.0.1:", security_code)
+        self.assertEqual(status, 403)
+        self.assertIsNone(evil_post_acao)
+
+        # 4. DNS-rebinding Host headers are rejected on state-changing routes.
+        # OPTIONS has no host gate by design (no state change); GET does.
+        status, _, _ = raw(
+            "OPTIONS", headers={"Host": "attacker.example", "Origin": good_origin}
+        )
+        self.assertEqual(status, 200)
+        status, _, _ = raw(
+            "GET", "/", headers={"Host": "attacker.example", "Origin": good_origin}
+        )
+        self.assertEqual(status, 403)
 
     # POST /api/sync concurrency and completion are exercised over actual HTTP
     # and a child process in test_http_storage_workflows.py. Source token
     # presence could pass even when the request started two pipelines.
 
     def test_6_parse_all_uses_safe_subprocess(self):
-        """Audit Item 6: Verify parse_all uses shell=False."""
-        parse_code = (SCRIPTS_DIR / "parse_all.py").read_text(encoding="utf-8")
-        self.assertIn("shell=False", parse_code)
-        self.assertNotIn("shell=True", parse_code)
+        """Audit Item 6 (behavioral): converter runs without a shell.
+
+        The old version grepped for the string "shell=False", which passes
+        while behavior is broken. This version drives the real
+        `run_converter` seam with a recording Popen and asserts the process
+        is spawned with `shell=False` and the command passed through intact.
+        """
+        import subprocess
+        from unittest import mock
+
+        import parse_all
+
+        seen = {}
+
+        class _FakeProc:
+            pid = 12345
+            returncode = 0
+
+            def wait(self, timeout=None):
+                seen["wait_timeout"] = timeout
+                return 0
+
+        def _fake_popen(command, **kwargs):
+            seen["command"] = command
+            seen["kwargs"] = kwargs
+            return _FakeProc()
+
+        with mock.patch.object(subprocess, "Popen", side_effect=_fake_popen):
+            result = parse_all.run_converter('cmd.exe /s /c "echo hi"', timeout=30)
+
+        # Must not go through cmd.exe's shell parsing: no shell, and the
+        # builder-owned quoting from kordoc_cmd() must arrive untouched.
+        self.assertIn("shell", seen["kwargs"])
+        self.assertIs(seen["kwargs"]["shell"], False)
+        self.assertEqual(seen["command"], 'cmd.exe /s /c "echo hi"')
+        self.assertEqual(seen["wait_timeout"], 30)
+        self.assertEqual(result.returncode, 0)
 
     def test_7_package_distribution_and_docs_alignment(self):
-        """Audit Item 7: Verify package distribution includes all 4 batch files and 5 sheets."""
-        dist_code = (SCRIPTS_DIR / "package_distribution.py").read_text(
-            encoding="utf-8"
-        )
-        self.assertIn("00_새자료_추가_및_DB동기화.bat", dist_code)
-        self.assertIn("01_웹대시보드_실행.bat", dist_code)
-        self.assertIn("02_웹관리서버_실행.bat", dist_code)
-        self.assertIn("03_엑셀DB_열기.bat", dist_code)
-        self.assertIn("5개 시트", dist_code)
+        """Audit Item 7 (behavioral): every shipped bat validates, 5 sheets build.
 
-        smart_add_code = (SCRIPTS_DIR / "add_documents_smart.py").read_text(
-            encoding="utf-8"
+        The old version grepped four hardcoded bat names ("all 4 batch files")
+        while the repo ships nine, so drift was invisible. This version reads
+        the single source of truth (`bats.content`) at runtime: every emitted
+        bat must pass the real validator, every repo bat must come from the
+        generator, and the five sheet builders must produce five sheets.
+        """
+        import openpyxl
+        from bats.content import DISTRIBUTED_BATS, SOURCE_ONLY_BATS
+        from bats.validate import validate_batch_file_rules
+        from excel_report.sheets import (
+            build_dashboard_sheet,
+            build_ledger_sheet,
+            build_master_list_sheet,
+            build_qa_detail_sheet,
+            build_statistics_index_sheet,
         )
-        self.assertIn("5개 시트", smart_add_code)
+
+        all_bats = list(DISTRIBUTED_BATS) + list(SOURCE_ONLY_BATS)
+
+        # 1. Every generated bat passes the real validator (no source grep).
+        for name, content in all_bats:
+            with self.subTest(bat=name):
+                validate_batch_file_rules(content, name)
+
+        # 2. The repo's bat set equals the generator's bat set: stale
+        # expectations ("4 batch files") and undocumented bats both fail here.
+        repo_bats = {
+            p.name for p in SYSTEM_DIR.glob("*.bat") if p.name[:2].isdigit()
+        }
+        generated_names = {name for name, _ in all_bats}
+        self.assertEqual(repo_bats, generated_names)
+
+        # 3. The five sheet builders really produce five sheets.
+        wb = openpyxl.Workbook()
+        build_dashboard_sheet(wb, [], [], [])
+        build_master_list_sheet(wb, [])
+        build_qa_detail_sheet(wb, [])
+        build_statistics_index_sheet(wb, [])
+        build_ledger_sheet(wb, [])
+        try:
+            self.assertEqual(len(wb.sheetnames), 5)
+        finally:
+            wb.close()
 
     def test_8_dashboard_ledger_dom_and_favorites(self):
         """Audit Verification: Ensure dashboard JS properly updates ledger tab active class, ledger count, and favorite filtering."""

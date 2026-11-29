@@ -1,5 +1,10 @@
 # -*- coding: utf-8 -*-
-"""코드 분할 뒤 공개 심볼·단일 HTML 전달 규칙이 깨지지 않는지 검증한다."""
+"""코드 분할 뒤 공개 심볼·단일 HTML 전달 규칙이 깨지지 않는지 검증한다.
+
+의도적 리네임으로 이 테스트가 깨지면 동작이 아니라 스냅샷이 낡은 것이다.
+`python tests/_symbol_inventory.py`로 tests/_expected_symbols.json을 다시 만들고
+diff를 검토한 뒤 커밋한다. 무작정 재생성하지 않는다.
+"""
 
 from __future__ import annotations
 
@@ -50,7 +55,8 @@ class TestRefactorSplitNoLoss(unittest.TestCase):
         self.assertEqual(
             missing,
             {},
-            f"분할 후 사라진 Python 심볼: {json.dumps(missing, ensure_ascii=False)}",
+            f"분할 후 사라진 Python 심볼: {json.dumps(missing, ensure_ascii=False)} "
+            "(의도적 리네임이면 python tests/_symbol_inventory.py로 스냅샷 재생성)",
         )
 
     def test_dashboard_assembled_has_all_js_functions(self):

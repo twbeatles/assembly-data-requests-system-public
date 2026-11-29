@@ -69,6 +69,7 @@ class ExcelSyncService(
 
         # Timestamps to prevent sync echo loops
         self._last_web_write_time: float = 0.0
+        self._last_web_write_size: Optional[int] = None
         self._last_known_excel_mtime: float = 0.0
         self._external_change_pending: bool = False
         self._watcher_thread: Optional[threading.Thread] = None

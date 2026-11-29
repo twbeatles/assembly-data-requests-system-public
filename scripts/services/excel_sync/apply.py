@@ -115,8 +115,8 @@ class ExcelApplyMixin(_HostBase_ExcelApplyMixin):  # pyright: ignore[reportGener
 
         # Check for file lock
         if self.is_file_locked(master_excel):
-            with self._pending_lock:
-                saved = self._enqueue_pending(item, action)
+            # _enqueue_pending owns _pending_lock + the cross-process file lock.
+            saved = self._enqueue_pending(item, action)
             return {
                 "excel_synced": False,
                 "pending": saved,
@@ -134,7 +134,10 @@ class ExcelApplyMixin(_HostBase_ExcelApplyMixin):  # pyright: ignore[reportGener
                 success = self._apply_to_excel(master_excel, item, action)
                 if success:
                     # Record write timestamp to avoid echo watcher trigger
-                    self._mark_own_write(before_mtime, master_excel.stat().st_mtime)
+                    after_stat = master_excel.stat()
+                    self._mark_own_write(
+                        before_mtime, after_stat.st_mtime, after_stat.st_size
+                    )
                     self._record_history(item.get("ledger_id"), "EXCEL_APPLIED", item)
                     self.bump_version()
                     return {
@@ -183,9 +186,8 @@ class ExcelApplyMixin(_HostBase_ExcelApplyMixin):  # pyright: ignore[reportGener
 
             # 권한 오류(엑셀 사용 중)뿐 아니라 저장 검증 실패·디스크 오류도 큐에 남긴다.
             # 큐에 없으면 다음 엑셀→DB 동기화가 이 웹 변경을 엑셀의 옛 값으로 되돌린다.
-            # (감사 R3-07)
-            with self._pending_lock:
-                saved = self._enqueue_pending(item, action)
+            # (감사 R3-07) _enqueue_pending이 _pending_lock을 직접 쥔다.
+            saved = self._enqueue_pending(item, action)
             if reason is None:
                 message = (
                     "엑셀 파일이 사용 중입니다. 닫히는 즉시 자동 반영됩니다."

@@ -1,6 +1,11 @@
 # -*- coding: utf-8 -*-
 """2차 코드 분할(2026-09) 뒤 공개 심볼·동일 객체가 깨지지 않는지 검증한다.
 
+의도적 리네임으로 이 테스트가 깨지면 스냅샷이 낡은 것이다.
+`python tests/test_refactor_split_no_loss_new.py --regen-snapshot`으로
+tests/_expected_symbols_new.json을 다시 만들고 diff를 검토한 뒤 커밋한다.
+무작정 재생성하지 않는다.
+
 분할 전 스냅샷(tests/_expected_symbols_new.json)과
 진입점+패키지 합집합을 비교한다. 소스 grep이 아니라 ast 선언 수집이다.
 """
@@ -257,4 +262,16 @@ class TestSplitImportsResolve(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    import sys as _sys
+
+    if "--regen-snapshot" in _sys.argv:
+        _snap = {
+            PYTHON_TARGETS[key]: collect_python_target_names(key)
+            for key in PYTHON_TARGETS
+        }
+        NEW_SNAPSHOT_PATH.write_text(
+            json.dumps(_snap, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+        )
+        print(f"regenerated {NEW_SNAPSHOT_PATH} ({len(_snap)} targets)")
+    else:
+        unittest.main()

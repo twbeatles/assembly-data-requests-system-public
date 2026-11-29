@@ -14,7 +14,7 @@ from . import documents, gongmun, questions
 
 KST = timezone(timedelta(hours=9))
 APPLICATION_ID = 0x434F4C50
-SCHEMA_VERSION = 7
+SCHEMA_VERSION = 8
 MAX_FILES = 5
 ROLES = ("department", "collector", "lead")
 
@@ -134,6 +134,28 @@ CREATE TABLE notice_reads (
 );
 """
 
+# Schema 8: 02번 대장 자동 연계(요구 건 ↔ 대장 ID + 마지막 반영값)와
+# 첨부 본문 검색 색인. 기존 DB는 initialize()에서 올린다.
+LEDGER_LINK_SCHEMA = """
+CREATE TABLE ledger_links (
+    request_id INTEGER PRIMARY KEY REFERENCES requests(id),
+    ledger_id TEXT NOT NULL, synced TEXT NOT NULL DEFAULT '{}',
+    updated TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE attachment_texts (
+    attachment INTEGER PRIMARY KEY REFERENCES attachments(id) ON DELETE CASCADE,
+    text TEXT NOT NULL DEFAULT '', error TEXT NOT NULL DEFAULT '',
+    extracted_at TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE notification_outbox (
+    event_id INTEGER PRIMARY KEY REFERENCES events(id) ON DELETE CASCADE,
+    request_id INTEGER REFERENCES requests(id),
+    path TEXT NOT NULL DEFAULT '', message TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'queued', attempts INTEGER NOT NULL DEFAULT 0,
+    updated TEXT NOT NULL DEFAULT ''
+);
+"""
+
 # Schema 5: account lockout, MFA, idle sessions, SSO identities and a tamper-evident audit chain.
 SECURITY_COLUMNS = (
     "ALTER TABLE accounts ADD COLUMN failed_logins INTEGER NOT NULL DEFAULT 0",
@@ -242,6 +264,8 @@ def initialize(path):
                 conn.execute(statement)
         if version < 7:
             create_tables(conn, questions.QUESTION_SCHEMA)
+        if version < 8:
+            create_tables(conn, LEDGER_LINK_SCHEMA)
         conn.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
 
 
@@ -342,6 +366,12 @@ def event(
                 "WHERE request_id=? AND ((? IS NULL AND status<>'cancelled') OR id=?)",
                 (event_id, request_id, assignment, assignment),
             )
+    if notify in ("team", "assignment", "assigned"):
+        # 외부 통지 outbox 적재. 안내 행이 있은 뒤에 읽으므로 같은 트랜잭션에서
+        # 안내와 외부 발송이 어긋나지 않는다.
+        from . import notifications
+
+        notifications.queue_for_notice(conn, event_id)
 
 
 def required(value, label, limit):
@@ -491,6 +521,11 @@ def search_requests(conn, actor, keyword, status, *, limit, offset):
                     OR EXISTS (SELECT 1 FROM attachments f WHERE f.assignment=a.id
                         AND (f.submission IS NOT NULL OR g.scope IS NOT NULL)
                         AND instr(lower(f.name), lower(:keyword))>0)
+                    OR EXISTS (SELECT 1 FROM attachments f
+                        JOIN attachment_texts t ON t.attachment=f.id
+                        WHERE f.assignment=a.id
+                        AND (f.submission IS NOT NULL OR g.scope IS NOT NULL)
+                        AND instr(lower(t.text), lower(:keyword))>0)
                 )
             ))
         ORDER BY (r.status='sent'), r.due, r.id DESC LIMIT :limit OFFSET :offset
@@ -924,7 +959,7 @@ def latest_final(conn, request_id):
     ).fetchone()
 
 
-def change_request(conn, actor, row, form, action, files=()):
+def change_request(conn, actor, row, form, action, files=(), ledger_db=None):
     check_version(row, form)
     request_id = row["id"]
     if action == "assign":
@@ -959,10 +994,18 @@ def change_request(conn, actor, row, form, action, files=()):
         event(
             conn, actor, "대외 제출 확인", request_id, detail=sent_on, notify="assigned"
         )
+        _auto_link(conn, request_id, ledger_db)
     elif action == "ledger":
         check_state(row["status"] == "sent")
         final = latest_final(conn, request_id)
-        check_state(final["ledger_state"] == "unrecorded")
+        if form.get("auto") == "1":
+            # 자동 반영 재시도. 사람 확인 흐름은 그대로 두고 결과만 갱신한다.
+            check_state(final["ledger_state"] != "confirmed")
+            _auto_link(conn, request_id, ledger_db)
+            return
+        # 수동 확인은 자동 반영 뒤에도 항상 가능하다(확정된 것만 제외).
+        # 자동 반영(recorded/pending/...)은 사람이 검토하고 확정하는 재료다.
+        check_state(final["ledger_state"] != "confirmed")
         ledger_id = required(form.get("ledger_id", ""), "대장 ID", 100)
         if row["ledger_id"] and row["ledger_id"] != ledger_id:
             raise PortalError(400, "요구 건에 연결된 대장 ID를 확인해 주세요.")
@@ -979,6 +1022,19 @@ def change_request(conn, actor, row, form, action, files=()):
         reason = required(form.get("note", ""), "재개 사유", 3000)
         set_request_state(conn, row, "collecting")
         event(conn, actor, "요구 건 재개", request_id, detail=reason, notify="assigned")
+
+
+def _auto_link(conn, request_id, ledger_db):
+    """대외 제출 내용을 02번 대장에 자동 반영한다. 설정되지 않았으면 건너뛴다.
+
+    브리지는 실패해도 예외를 던지지 않고 `failed`로 기록하므로, 포털 트랜잭션은
+    항상 끝까지 간다. 재시도는 `ledger?auto=1`이 맡는다.
+    """
+    if not ledger_db:
+        return
+    from . import ledger_link
+
+    ledger_link.push_sent_to_ledger(conn, request_id, ledger_db)
 
 
 def set_request_state(conn, row, state):

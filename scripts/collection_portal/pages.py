@@ -923,6 +923,38 @@ def finals_panel(conn, actor, csrf, request, assignments):
         if finals[0]["ledger_state"] == "confirmed":
             content += "<p>대장 반영 수동 확인 완료</p>"
         else:
+            state = finals[0]["ledger_state"]
+            auto_id = request["ledger_id"]
+            if state == "recorded":
+                content += (
+                    '<p class="success">대외 제출 내용이 대장에 자동 반영되었습니다'
+                    + (f" (대장 ID {e(auto_id)})" if auto_id else "")
+                    + ".</p>"
+                )
+            elif state == "pending":
+                content += (
+                    "<p>대장에 자동 반영했고 마스터 엑셀 반영을 기다리고 있습니다"
+                    + (f" (대장 ID {e(auto_id)})" if auto_id else "")
+                    + ".</p>"
+                )
+            elif state == "conflict":
+                content += (
+                    '<p class="alert">대장의 수기 변경과 달라 자동 반영을 멈췄습니다'
+                    + (f" (대장 ID {e(auto_id)})" if auto_id else "")
+                    + ". 엑셀·대장을 확인한 뒤 아래에서 수동 확인하세요.</p>"
+                )
+            elif state == "failed":
+                content += (
+                    '<p class="alert">대장 자동 반영에 실패했습니다. '
+                    "아래 재시도 버튼을 눌러 주세요.</p>"
+                )
+            if state in ("failed", "pending", "conflict"):
+                content += form(
+                    path + "/ledger",
+                    csrf,
+                    hidden("auto", "1") + button("대장 자동 반영 재시도", True),
+                    version,
+                )
             content += (
                 "<p>대장과 마스터 엑셀에서 제출 상태·제출일을 확인한 뒤 기록합니다.</p>"
             )

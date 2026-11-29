@@ -29,6 +29,14 @@ class JsonBodyMixin(_HostBase_JsonBodyMixin):  # pyright: ignore[reportGeneralTy
             return parsed, 200, ""
 
         try:
+            # 포털(http.read_body)과 같은 기준: 청크 전송은 길이를 확정할 수
+            # 없으므로 거부하고, 짧게 읽히면 연결 끊김으로 처리한다. (ISSUE-004)
+            if self.headers.get("Transfer-Encoding") is not None:
+                return _fail(
+                    413,
+                    "Transfer-Encoding(청크 전송)은 허용되지 않습니다. "
+                    "Content-Length로 보내주세요.",
+                )
             content_len_hdr = self.headers.get("Content-Length")
             if content_len_hdr is None:
                 return _fail(400, "Content-Length 헤더가 누락되었습니다.")
@@ -38,6 +46,8 @@ class JsonBodyMixin(_HostBase_JsonBodyMixin):  # pyright: ignore[reportGeneralTy
             if content_len <= 0:
                 return _fail(400, "요청 본문이 비어 있습니다.")
             body = self.rfile.read(content_len)
+            if len(body) != content_len:
+                return _fail(400, "요청 본문이 끝나기 전에 연결이 끊겼습니다.")
             return _ok(json.loads(body.decode("utf-8")))
         except json.JSONDecodeError as jde:
             return _fail(400, f"유효한 JSON 형식이 아닙니다: {jde.msg}")

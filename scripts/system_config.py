@@ -142,36 +142,41 @@ def get_config(base_dir=None) -> dict:
 
 
 def save_config(new_config: dict, base_dir=None) -> bool:
-    cfg_path = get_config_path(base_dir)
-    try:
-        _user_cfg, error = read_user_config(cfg_path)
-    except OSError as e:
-        error = str(e)
-    if error:
-        # 읽지 못한 파일을 기본값 + 새 키로 덮어쓰면 사용자의 다른 설정이 사라진다.
-        print(
-            f"[system_config] 설정 파일을 읽을 수 없어 저장하지 않습니다 ({cfg_path}): {error}"
-        )
-        return False
-    try:
-        from write_guard import ensure_writable
+    from file_lock import file_lock, unique_tmp_path
 
-        ensure_writable(cfg_path, "설정 파일")
-    except ImportError:
-        pass
-    current = get_config(base_dir)
-    current.update(new_config)
-    tmp_path = cfg_path.with_suffix(".tmp.json")
-    try:
-        with open(tmp_path, "w", encoding="utf-8") as f:
-            json.dump(current, f, ensure_ascii=False, indent=2)
-        os.replace(tmp_path, cfg_path)
-        return True
-    except Exception as e:
-        print(f"[system_config] 설정 파일 저장 오류 ({cfg_path}): {e}")
-        if tmp_path.exists():
-            try:
-                tmp_path.unlink()
-            except Exception:
-                pass
-        return False
+    cfg_path = get_config_path(base_dir)
+    # 읽고-고치고-쓰기를 프로세스 간 잠금 안에서 한다. 관리자 빈도의 호출이지만
+    # 02 서버와 06 배포 동기화가 같은 파일을 다루면 한쪽 저장이 사라진다. (ISSUE-001)
+    with file_lock(cfg_path):
+        try:
+            _user_cfg, error = read_user_config(cfg_path)
+        except OSError as e:
+            error = str(e)
+        if error:
+            # 읽지 못한 파일을 기본값 + 새 키로 덮어쓰면 사용자의 다른 설정이 사라진다.
+            print(
+                f"[system_config] 설정 파일을 읽을 수 없어 저장하지 않습니다 ({cfg_path}): {error}"
+            )
+            return False
+        try:
+            from write_guard import ensure_writable
+
+            ensure_writable(cfg_path, "설정 파일")
+        except ImportError:
+            pass
+        current = get_config(base_dir)
+        current.update(new_config)
+        tmp_path = unique_tmp_path(cfg_path)
+        try:
+            with open(tmp_path, "w", encoding="utf-8") as f:
+                json.dump(current, f, ensure_ascii=False, indent=2)
+            os.replace(tmp_path, cfg_path)
+            return True
+        except Exception as e:
+            print(f"[system_config] 설정 파일 저장 오류 ({cfg_path}): {e}")
+            if tmp_path.exists():
+                try:
+                    tmp_path.unlink()
+                except Exception:
+                    pass
+            return False

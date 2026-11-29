@@ -14,6 +14,17 @@
 import json
 from typing import Any, Dict, Iterable, List, Optional
 
+
+def clamp_limit(limit, default=50, maximum=1000) -> int:
+    """외부 입력 limit을 정수로 확정한다. 비수치·None이면 기본값, 범위를 벗어나면
+    1~maximum으로 자른다. 호출자가 직접 int()하면 비수치 입력이 500으로 새서
+    400이어야 할 입력 오류가 서버 오류로 보인다. (ISSUE-004)"""
+    try:
+        value = int(limit)
+    except (TypeError, ValueError):
+        return default
+    return max(1, min(value, maximum))
+
 PRE_STATE_ACTIONS = {"UPDATE", "EXCEL_SYNC_UPDATE", "DELETE", "EXCEL_SYNC_DELETE"}
 POST_STATE_ACTIONS = {"INSERT", "EXCEL_SYNC_INSERT", "RESTORE"}
 DELETE_ACTIONS = {"DELETE", "EXCEL_SYNC_DELETE"}
@@ -164,7 +175,7 @@ def build_ledger_timeline(
             entry["summary"] = "웹 변경을 마스터 엑셀에 기록했습니다"
         out.append(entry)
     out.reverse()
-    return out[: max(1, int(limit))]
+    return out[: clamp_limit(limit)]
 
 
 def load_ledger_timelines(

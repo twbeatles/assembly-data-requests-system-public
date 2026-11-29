@@ -39,7 +39,7 @@ from write_guard import ensure_writable
 
 from services.ledger.autolink import auto_link_ledger_to_doc
 from services.ledger.due import DUE_FILTERS, ledger_due_state, matches_due_filter
-from services.ledger.history import build_ledger_timeline
+from services.ledger.history import build_ledger_timeline, clamp_limit
 from services.ledger.ids import (
     LEDGER_TEXT_FIELDS,
     _clean,
@@ -945,6 +945,7 @@ class LedgerService:
 
         오타가 줄면 0건 검색도 줄어든다. 본문은 후보로 쓰지 않는다(가짓수가 너무 많다).
         """
+        limit = clamp_limit(limit, default=10, maximum=50)
         prefix = str(prefix or "").strip()
         clean_prefix = prefix.replace("%", "").replace("_", "").strip()
         if len(clean_prefix) < 1:
@@ -970,7 +971,7 @@ class LedgerService:
                         f"WHERE {column} IS NOT NULL AND TRIM({column}) != '' "
                         f"AND ({column} LIKE ? OR {column} LIKE ?) "
                         f"GROUP BY v ORDER BY c DESC LIMIT ?",
-                        (like, contains, int(limit)),
+                        (like, contains, limit),
                     ).fetchall()
                 except sqlite3.Error:
                     continue
@@ -986,7 +987,7 @@ class LedgerService:
         out.sort(
             key=lambda x: 0 if x["value"].lower().startswith(prefix.lower()) else 1
         )
-        return out[: int(limit)]
+        return out[:limit]
 
     def search_insights(self, limit=20, days=90):
         """검색 로그 요약(제안서 S9). 0건으로 끝난 질의와 느린 질의를 보여준다.
@@ -1679,10 +1680,7 @@ class LedgerService:
 
     def get_ledger_history(self, ledger_id=None, limit=100):
         self._ensure_schema()
-        try:
-            limit = max(1, min(int(limit), 1000))
-        except (ValueError, TypeError):
-            limit = 100
+        limit = clamp_limit(limit, default=100, maximum=1000)
         conn = self.get_conn()
         try:
             cur = conn.cursor()

@@ -31,6 +31,23 @@ def _browser():
     )
 
 
+def test_browser_gate_dependencies_present_when_required():
+    """REQUIRE_BROWSER_GATE=1이면 침묵 스킵 대신 큰 실패를 낸다 (ISSUE-003).
+
+    브라우저가 있는 CI 잡은 이 환경변수를 켜서 "미검사인데 녹색" 상태를
+    원천 차단한다. 기본값(미설정)에서는 기존처럼 스킵하고, 스킵 사실은
+    tests/conftest.py의 세션 요약에 노출된다.
+    """
+    if os.environ.get("REQUIRE_BROWSER_GATE") != "1":
+        pytest.skip("strict gate check is opt-in (REQUIRE_BROWSER_GATE=1)")
+    assert _browser() is not None, (
+        "REQUIRE_BROWSER_GATE=1인데 실행 가능한 Chromium/Edge가 없습니다."
+    )
+    assert shutil.which("node") is not None, (
+        "REQUIRE_BROWSER_GATE=1인데 node를 찾을 수 없습니다."
+    )
+
+
 @contextmanager
 def _server(directory, requests):
     class Handler(http.server.SimpleHTTPRequestHandler):

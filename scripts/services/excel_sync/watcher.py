@@ -26,6 +26,25 @@ else:
 
 
 class ExcelWatcherMixin(_HostBase_ExcelWatcherMixin):  # pyright: ignore[reportGeneralTypeIssues]  # static-only cycle; runtime base is object
+    def _is_external_save(
+        self, current_mtime: float, current_size: Optional[int]
+    ) -> bool:
+        """우리 저장이 아닌 엑셀 변경인가.
+
+        mtime이 우리가 마지막으로 본 값보다 새로우면서, 우리 저장 시각과 다르면
+        외부 저장이다. 같은 틱에 겹친 경우(거친 timestamp의 파일시스템)에는
+        크기가 달라졌는지로 가린다. 크기도 같으면 다음 저장 때까지 미뤄진다.
+        """
+        if current_mtime < self._last_known_excel_mtime:
+            return False
+        if current_mtime != self._last_web_write_time:
+            return current_mtime > self._last_known_excel_mtime
+        return (
+            self._last_web_write_size is not None
+            and current_size is not None
+            and current_size != self._last_web_write_size
+        )
+
     def check_and_sync_startup(self):
         """Called when web server or pipeline starts: ensures DB has the latest Excel changes.
 
@@ -105,10 +124,9 @@ class ExcelWatcherMixin(_HostBase_ExcelWatcherMixin):  # pyright: ignore[reportG
                     # 엑셀이 파일을 열고 있어도 읽기는 된다. 예전에는 잠겨 있으면 건너뛰어,
                     # Ctrl+S로 저장만 하고 엑셀을 닫지 않으면 동기화가 전혀 일어나지 않았다.
                     # (감사 R3-09) ID 스탬핑(쓰기)만 잠금이 풀린 뒤로 미뤄진다.
-                    current_mtime = master_excel.stat().st_mtime
-                    external_save = (
-                        current_mtime > self._last_known_excel_mtime
-                        and current_mtime != self._last_web_write_time
+                    current_stat = master_excel.stat()
+                    external_save = self._is_external_save(
+                        current_stat.st_mtime, current_stat.st_size
                     )
                     if external_save or self._external_change_pending:
                         print(

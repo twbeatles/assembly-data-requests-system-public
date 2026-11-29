@@ -9,6 +9,8 @@ import uuid
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from file_lock import file_lock, unique_tmp_path
+
 SCRIPTS_DIR = Path(__file__).resolve().parents[2]
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
@@ -52,13 +54,14 @@ class PendingQueueMixin(_HostBase_PendingQueueMixin):  # pyright: ignore[reportG
         if not operations:
             return True
         with self._pending_lock:
-            self._refresh_pending_queue()
-            known = {op.get("operation_id") for op in self._pending_queue}
-            self._pending_queue.extend(
-                op for op in operations if op["operation_id"] not in known
-            )
-            if not self._save_pending_queue():
-                return False
+            with file_lock(self._pending_path()):
+                self._refresh_pending_queue()
+                known = {op.get("operation_id") for op in self._pending_queue}
+                self._pending_queue.extend(
+                    op for op in operations if op["operation_id"] not in known
+                )
+                if not self._save_pending_queue():
+                    return False
             acknowledge(self.db_path, [op["operation_id"] for op in operations])
         return True
 
@@ -191,9 +194,14 @@ class PendingQueueMixin(_HostBase_PendingQueueMixin):  # pyright: ignore[reportG
         return getattr(self, "_queue_corrupt", None)
 
     def _save_pending_queue(self) -> bool:
-        """Persist the queue before reporting a deferred write as recoverable."""
+        """Persist the queue before reporting a deferred write as recoverable.
+
+        Callers must hold `file_lock` (and `_pending_lock`): this writes
+        the whole in-memory list, so the preceding refresh and this save must
+        be atomic against other processes.
+        """
         p = self._pending_path()
-        tmp = p.with_suffix(".json.tmp")
+        tmp = unique_tmp_path(p)
         try:
             ensure_writable(p, "엑셀 보류 큐")
             tmp.write_text(
@@ -224,9 +232,11 @@ class PendingQueueMixin(_HostBase_PendingQueueMixin):  # pyright: ignore[reportG
         }
 
     def _enqueue_pending(self, item: Dict[str, Any], action: str) -> bool:
-        self._refresh_pending_queue()
-        self._pending_queue.append(self._new_operation(item, action))
-        return self._save_pending_queue()
+        with self._pending_lock:
+            with file_lock(self._pending_path()):
+                self._refresh_pending_queue()
+                self._pending_queue.append(self._new_operation(item, action))
+                return self._save_pending_queue()
 
     def get_version(self) -> int:
         """Returns the current data version counter for frontend polling."""
@@ -410,22 +420,30 @@ class PendingQueueMixin(_HostBase_PendingQueueMixin):  # pyright: ignore[reportG
             )
             if written:
                 # 우리가 기록한 변경을 watcher가 외부 편집으로 오인하지 않게 한다.
-                self._mark_own_write(before_mtime, stat.st_mtime)
+                self._mark_own_write(before_mtime, stat.st_mtime, stat.st_size)
         except OSError:
             self._id_stamp_fingerprint = None
         return written
 
-    def _mark_own_write(self, before_mtime: float, after_mtime: float):
+    def _mark_own_write(
+        self,
+        before_mtime: float,
+        after_mtime: float,
+        after_size: Optional[int] = None,
+    ):
         """이 서비스가 엑셀을 저장했음을 기록한다.
 
         저장 직전 파일이 watcher가 아직 읽지 않은 사용자 저장본이었다면, mtime을 우리 저장
         시각으로 덮어 그 편집을 영영 놓치지 않도록 "외부 변경 대기"로 표시해 둔다.
+        크기도 함께 기록한다: 거친 timestamp를 쓰는 파일시스템에서는 우리 저장과
+        같은 틱에 일어난 사용자 저장을 mtime만으로 가려낼 수 없다.
         """
         if before_mtime > self._last_known_excel_mtime:
             self._external_change_pending = True
         else:
             self._last_known_excel_mtime = after_mtime
         self._last_web_write_time = after_mtime
+        self._last_web_write_size = after_size
 
     def _record_history(self, ledger_id: str, action: str, snapshot: Dict[str, Any]):
         """엑셀 반영 결과를 ledger_history에 남긴다. 실패해도 동기화를 막지 않는다."""
@@ -554,7 +572,10 @@ class PendingQueueMixin(_HostBase_PendingQueueMixin):  # pyright: ignore[reportG
                 break
 
             if applied > 0:
-                self._mark_own_write(before_mtime, master_excel.stat().st_mtime)
+                after_stat = master_excel.stat()
+                self._mark_own_write(
+                    before_mtime, after_stat.st_mtime, after_stat.st_size
+                )
 
         # 반영에 성공한 작업만 큐에서 뺀다. flush 도중 새로 들어온 작업은 남긴다.
         # 큐 제거는 `wb.save()`가 끝난 뒤에만 일어난다.
@@ -594,12 +615,17 @@ class PendingQueueMixin(_HostBase_PendingQueueMixin):  # pyright: ignore[reportG
             return
         retired = applied_ids | {op.get("operation_id") for op in conflicts + expired}
         with self._pending_lock:
-            previous_queue = self._pending_queue
-            self._pending_queue = [
-                op for op in previous_queue if op.get("operation_id") not in retired
-            ]
-            if not self._save_pending_queue():
-                self._pending_queue = previous_queue
+            with file_lock(self._pending_path()):
+                # flush 도중 다른 프로세스가 적재한 작업이 있으면 함께 살린다.
+                self._refresh_pending_queue()
+                previous_queue = self._pending_queue
+                self._pending_queue = [
+                    op
+                    for op in previous_queue
+                    if op.get("operation_id") not in retired
+                ]
+                if not self._save_pending_queue():
+                    self._pending_queue = previous_queue
 
     def _failed_path(self) -> Path:
         return self.base_dir / ".excel_pending_failed.json"
@@ -624,17 +650,20 @@ class PendingQueueMixin(_HostBase_PendingQueueMixin):  # pyright: ignore[reportG
         try:
             ensure_writable(path, "엑셀 격리 작업 파일")
             # 읽고-추가하고-쓰는 사이에 화면의 재시도·삭제가 끼어들면 한쪽 변경이 사라진다.
+            # 스레드 락에 더해 프로세스 간 파일 잠금도 건다(ISSUE-001).
             with self._failed_lock:
-                existing = self._quarantined_operations()
-                known = {op.get("operation_id") for op in existing}
-                existing.extend(
-                    op for op in records if op.get("operation_id") not in known
-                )
-                tmp = path.with_suffix(".json.tmp")
-                tmp.write_text(
-                    json.dumps(existing, ensure_ascii=False, indent=2), encoding="utf-8"
-                )
-                os.replace(tmp, path)
+                with file_lock(path):
+                    existing = self._quarantined_operations()
+                    known = {op.get("operation_id") for op in existing}
+                    existing.extend(
+                        op for op in records if op.get("operation_id") not in known
+                    )
+                    tmp = unique_tmp_path(path)
+                    tmp.write_text(
+                        json.dumps(existing, ensure_ascii=False, indent=2),
+                        encoding="utf-8",
+                    )
+                    os.replace(tmp, path)
         except Exception as e:
             print(f"[보류 큐 격리 경고] 실패 작업 기록 실패 ({path}): {e}")
             return False
@@ -684,17 +713,18 @@ class PendingQueueMixin(_HostBase_PendingQueueMixin):  # pyright: ignore[reportG
 
     def _write_quarantine_file(self, operations: List[Dict[str, Any]]) -> bool:
         path = self._failed_path()
-        tmp = path.with_suffix(".json.tmp")
+        tmp = unique_tmp_path(path)
         try:
             ensure_writable(path, "엑셀 격리 작업 파일")
-            if operations:
-                tmp.write_text(
-                    json.dumps(operations, ensure_ascii=False, indent=2),
-                    encoding="utf-8",
-                )
-                os.replace(tmp, path)
-            elif path.exists():
-                path.unlink()
+            with file_lock(path):
+                if operations:
+                    tmp.write_text(
+                        json.dumps(operations, ensure_ascii=False, indent=2),
+                        encoding="utf-8",
+                    )
+                    os.replace(tmp, path)
+                elif path.exists():
+                    path.unlink()
             return True
         except Exception as e:
             print(f"[보류 큐 격리 경고] 격리 파일 갱신 실패 ({path}): {e}")
@@ -729,11 +759,12 @@ class PendingQueueMixin(_HostBase_PendingQueueMixin):  # pyright: ignore[reportG
             }
             revived["attempts"] = 0
             with self._pending_lock:
-                self._refresh_pending_queue()
-                self._pending_queue.append(revived)
-                if not self._save_pending_queue():
-                    self._pending_queue.remove(revived)
-                    return {"success": False, "error": "보류 큐를 저장하지 못했습니다."}
+                with file_lock(self._pending_path()):
+                    self._refresh_pending_queue()
+                    self._pending_queue.append(revived)
+                    if not self._save_pending_queue():
+                        self._pending_queue.remove(revived)
+                        return {"success": False, "error": "보류 큐를 저장하지 못했습니다."}
             if not self._write_quarantine_file(rest):
                 return {
                     "success": False,

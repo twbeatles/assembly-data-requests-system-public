@@ -77,10 +77,33 @@ def parser():
         type=scan_command,
         help='첨부 검사 명령 JSON 배열, 예: ["scanner.exe","{path}"]',
     )
+    serve.add_argument(
+        "--ledger-db",
+        type=Path,
+        default=None,
+        help="02번 대장 DB(data_requests.db) 경로. 지정하면 대외 제출 확인 시 대장에 자동 반영한다.",
+    )
     scope = sub.add_parser("scope")
     scope.add_argument("kind", choices=("department", "team"))
     scope.add_argument("id", type=identifier)
     scope.add_argument("name")
+    extract = sub.add_parser("extract-texts")
+    extract.add_argument(
+        "--limit", type=int, default=100, help="한 번에 처리할 첨부 수(기본 100)"
+    )
+    extract.add_argument(
+        "--retry-failed", action="store_true", help="실패 기록이 남은 첨부를 다시 시도"
+    )
+    notify = sub.add_parser("notify-dispatch")
+    notify.add_argument(
+        "--backend",
+        choices=("log", "webhook"),
+        default="log",
+        help="외부 통지 채널(기본 log). webhook은 COLLECTION_NOTIFY_WEBHOOK 필요",
+    )
+    notify.add_argument(
+        "--limit", type=int, default=100, help="한 번에 처리할 통지 수(기본 100)"
+    )
     sub.add_parser("demo")
     sub.add_parser("account").add_argument("login", type=identifier)
     sub.add_parser("disable").add_argument("login", type=identifier)
@@ -257,6 +280,30 @@ def main():
                 except oidc.OidcError as exc:
                     cli.error(f"OIDC 설정 오류: {exc}")
         store.initialize(args.db)
+        if args.command == "extract-texts":
+            from . import attachment_text
+
+            stats = attachment_text.extract_pending(
+                args.db, limit=args.limit, retry_failed=args.retry_failed
+            )
+            print(
+                "첨부 본문 추출: 처리 %(processed)d건, 성공 %(ok)d건, 건너뜀 %(skipped)d건, "
+                "실패 %(failed)d건" % ({**stats, "failed": len(stats["failed"])})
+            )
+            for attachment_id, error in stats["failed"]:
+                print(f"  #{attachment_id}: {error}")
+            return
+        if args.command == "notify-dispatch":
+            from . import notifications
+
+            stats = notifications.dispatch_pending(
+                args.db, backend=args.backend, limit=args.limit
+            )
+            print(
+                "외부 통지 발송: 성공 %(sent)d건, 건너뜀 %(skipped)d건, "
+                "실패 %(failed)d건, 중단 %(dead)d건" % stats
+            )
+            return
         if args.command == "serve":
             logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
             with PortalServer(
@@ -272,6 +319,7 @@ def main():
                 scanner=scanning.Scanner(args.scan_command)
                 if args.scan_command
                 else None,
+                ledger_db=args.ledger_db,
             ) as server:
                 print(f"요구자료 취합 포털  {server.origin}", flush=True)
                 try:
