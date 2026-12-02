@@ -213,9 +213,9 @@ def extract_metadata(
     if m_rep:
         institution = "국회"
         requester = f"{m_rep.group(1)} 의원"
-    elif "대외기관" in filename or "대외위원회" in filename:
-        institution = "대외기관"
-        requester = "대외기관"
+    elif "대외기관" in filename or "방미심위" in filename:
+        institution = "방송미디어통신위원회"
+        requester = "방송미디어통신위원회"
     elif "대외기관" in filename:
         institution = "상급감독기관"
         requester = "상급감독기관"
@@ -257,9 +257,9 @@ def extract_metadata(
         if m_rep_f:
             institution = "국회"
             requester = f"{m_rep_f.group(1)} 의원"
-        elif "대외기관" in rel_path or "대외위원회" in rel_path:
-            institution = "대외기관"
-            requester = "대외기관"
+        elif "대외기관" in rel_path or "방미심위" in rel_path:
+            institution = "방송미디어통신위원회"
+            requester = "방송미디어통신위원회"
         elif "입법조사처" in rel_path or "입법조사관" in rel_path:
             institution = "국회입법조사처"
             requester = "국회입법조사처"
@@ -411,7 +411,7 @@ def extract_content_details(md_text: str):
     LAW_ARTICLE_RE = re.compile(r"^제\s*\d+\s*조(?:\s*의\s*\d+)?(?:\s*\([^\)]+\))?")
     TOC_LINE_RE = re.compile(r"[\t\s]+\d{1,4}\s*$")
 
-    # 서면답변서(`<홍길동 위원>` + `1-2.` 질의)는 Q&A 분할과 같은 규칙으로 질의 목록을 만든다.
+    # 서면답변서(`<김현 위원>` + `1-2.` 질의)는 Q&A 분할과 같은 규칙으로 질의 목록을 만든다.
     # 두 규칙이 갈라지면 질문 목록에는 4건, 질문·답변 탭에는 11건처럼 서로 다르게 보인다.
     try:
         from .qa_splitter import (
@@ -632,3 +632,53 @@ class TextExtractor:
 
     def clean_excel(self, text: str, max_chars: int = 30000) -> str:
         return clean_for_excel(text, max_chars)
+
+
+# >>> fast-anything: extractors.text_extractor.mask_pii >>>
+# Uses the verified Rust port. FAST_ANYTHING_DISABLE=1 runs the Python above instead.
+# Undo with:  fast-anything disable extractors.text_extractor.mask_pii
+def _fast_anything_load():  # pyright: ignore[reportRedeclaration]
+    import os, sys  # noqa: E401, I001
+
+    if os.environ.get("FAST_ANYTHING_DISABLE"):
+        return None
+    lib = os.path.normpath(
+        os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../.fast/lib")
+    )
+    if lib not in sys.path:
+        sys.path.append(lib)
+    try:
+        from fa_extractors_text_extractor_mask_pii import mask_pii  # pyright: ignore[reportMissingImports]
+    except ImportError:
+        return None
+    return mask_pii
+
+
+mask_pii = _fast_anything_load() or mask_pii
+del _fast_anything_load
+# <<< fast-anything: extractors.text_extractor.mask_pii <<<
+
+
+# >>> fast-anything: extractors.text_extractor.clean_for_excel >>>
+# Uses the verified Rust port. FAST_ANYTHING_DISABLE=1 runs the Python above instead.
+# Undo with:  fast-anything disable extractors.text_extractor.clean_for_excel
+def _fast_anything_load():  # pyright: ignore[reportRedeclaration]
+    import os, sys  # noqa: E401, I001
+
+    if os.environ.get("FAST_ANYTHING_DISABLE"):
+        return None
+    lib = os.path.normpath(
+        os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../.fast/lib")
+    )
+    if lib not in sys.path:
+        sys.path.append(lib)
+    try:
+        from fa_extractors_text_extractor_clean_for_excel import clean_for_excel  # pyright: ignore[reportMissingImports]
+    except ImportError:
+        return None
+    return clean_for_excel
+
+
+clean_for_excel = _fast_anything_load() or clean_for_excel
+del _fast_anything_load
+# <<< fast-anything: extractors.text_extractor.clean_for_excel <<<

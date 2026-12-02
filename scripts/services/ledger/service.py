@@ -28,6 +28,8 @@ from search_query import (
     _expand_terms,
     build_fts_match,
     fields_match,
+    hybrid_regex_compiled,
+    is_hybrid_term,
     parse_query,
     plan_is_empty,
     row_matches,
@@ -68,12 +70,16 @@ def _history_actor() -> str:
         return ""
 
 
-def _valid_ledger_date(value, year_str: str = "") -> bool:
+def _valid_ledger_date(
+    value, year_str: str = "", ref_year: Optional[int] = None
+) -> bool:
     """웹 CRUD 날짜 검증. 빈 값 또는 `YYYY-MM-DD`로 읽을 수 있는 실재 날짜만 허용.
 
     엑셀 파서와 같은 표기(`2026.9.10` 등)를 받는다. 정규화는 `coerce_ledger_date`가 한다.
     """
-    return coerce_ledger_date(value, year_str) is not None
+    if ref_year is None:
+        ref_year = datetime.date.today().year + 1
+    return coerce_ledger_date(value, year_str, ref_year) is not None
 
 
 def _now_str() -> str:
@@ -468,6 +474,21 @@ class LedgerService:
             if hit >= 0:
                 break
         if hit < 0:
+            # 하이브리드 질의는 리터럴로 찾을 수 없다. 정규식으로 맞은 자리를 쓴다.
+            for terms in plan.get("groups") or ():
+                for t in terms:
+                    if not is_hybrid_term(t):
+                        continue
+                    try:
+                        m = hybrid_regex_compiled(t.lower()).search(low)
+                    except re.error:
+                        m = None
+                    if m is not None:
+                        hit = m.start()
+                        break
+                if hit >= 0:
+                    break
+        if hit < 0:
             head = body[: self._SNIPPET_RADIUS * 2].strip()
             return head + ("\u2026" if len(body) > len(head) else "")
         start = max(0, hit - self._SNIPPET_RADIUS)
@@ -791,6 +812,10 @@ class LedgerService:
             if not terms or len(terms) != len(group):
                 # 초성이 섞인 그룹은 좁힐 수 없다. 한 그룹만 좁히면 다른 그룹의 행이 사라진다.
                 return "", []
+            if any(is_hybrid_term(t) for t in terms):
+                # 완성형+초성 혼합(예: '예ㅅㅇ')은 LIKE 리터럴로 표현할 수 없다.
+                # 좁히면 정답 행이 통째로 사라지므로 파이썬 전수 평가에 맡긴다.
+                return "", []
             term_clauses = []
             for t in terms:
                 # 조사 분리는 파이썬이 처리한다. SQL은 어간으로만 좁혀 더 넓게 남긴다.
@@ -1075,7 +1100,9 @@ class LedgerService:
         # 엑셀 파서와 같은 표기(`2026.9.10` 등)를 받아 `YYYY-MM-DD`로 저장한다.
         dates = {}
         for _date_field in self._DATE_FIELDS:
-            coerced = coerce_ledger_date(data.get(_date_field), year)
+            coerced = coerce_ledger_date(
+                data.get(_date_field), year, datetime.date.today().year + 1
+            )
             if coerced is None:
                 return {
                     "success": False,
@@ -1367,7 +1394,7 @@ class LedgerService:
             if val == current:
                 continue
             if f in cls._DATE_FIELDS:
-                coerced = coerce_ledger_date(val, year)
+                coerced = coerce_ledger_date(val, year, datetime.date.today().year + 1)
                 if coerced is None:
                     return {}, f"날짜는 YYYY-MM-DD 형식이어야 합니다: {f} ({val})"
                 val = coerced

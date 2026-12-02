@@ -25,6 +25,7 @@ def clamp_limit(limit, default=50, maximum=1000) -> int:
         return default
     return max(1, min(value, maximum))
 
+
 PRE_STATE_ACTIONS = {"UPDATE", "EXCEL_SYNC_UPDATE", "DELETE", "EXCEL_SYNC_DELETE"}
 POST_STATE_ACTIONS = {"INSERT", "EXCEL_SYNC_INSERT", "RESTORE"}
 DELETE_ACTIONS = {"DELETE", "EXCEL_SYNC_DELETE"}

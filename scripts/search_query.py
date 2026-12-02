@@ -32,6 +32,9 @@ from search.lang import (  # noqa: F401 # shim re-export (service.py)
     NOSPACE_CODEPOINTS,
     _clean_term,
     get_choseong,
+    hybrid_match,
+    hybrid_regex_compiled,
+    is_hybrid_term,
     normalize_date,
     strip_particle,
 )

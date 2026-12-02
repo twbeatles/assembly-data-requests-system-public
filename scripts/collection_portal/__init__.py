@@ -1,1 +1,1 @@
-"""Authenticated, independent request collection portal."""
+"""Authenticated, independent request collection portal."""

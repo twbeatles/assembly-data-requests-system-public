@@ -31,7 +31,18 @@ def extract_one(name, data, *, convert=None) -> str:
     """첨부 한 개의 검색용 본문을 돌려준다. 변환기가 필요하면 `convert`를 쓴다."""
     ext = PurePath(name).suffix.lower()
     if ext == ".txt":
-        return bytes(data).decode("utf-8")
+        # 한글 Windows 메모장 기본 저장(CP949/EUC-KR)이 흔하다. utf-8 strict만
+        # 쓰면 한글 txt가 전부 UnicodeDecodeError로 영구 실패한다.
+        # 공개 동기화 `read_source_text`와 같은 순서(utf-8 → cp949)로 푼다.
+        raw = bytes(data)
+        try:
+            return raw.decode("utf-8")
+        except UnicodeDecodeError:
+            pass
+        try:
+            return raw.decode("cp949")
+        except UnicodeDecodeError:
+            return raw.decode("utf-8", errors="replace")
     if ext in IMAGE_EXTENSIONS:
         raise SkippedDocument("이미지 본문 추출은 지원하지 않습니다.")
     if ext not in EXTRACTABLE:

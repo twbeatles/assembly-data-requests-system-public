@@ -474,6 +474,36 @@ echo.
 pause
 exit /b %RC%
 """)
+SYSTEM_BAT_08 = _fill("""@echo off
+chcp 949 >nul
+set PYTHONIOENCODING=utf-8
+title 대외 공개용 리포지토리 안전 동기화
+cd /d "%~dp0"
+
+echo ===============================================================================
+echo  [안내] 대외 공개용 리포지토리(assembly-data-requests-system-public) 안전 동기화
+echo ===============================================================================
+echo.
+echo  현재 저장소의 코드 및 로직 수정사항을 대외 공개용 저장소로
+echo  민감정보(실명, 특정 부서/기관명, 바이너리 등)를 자동 정제하여 안전하게 동기화합니다.
+echo.
+
+python "%~dp0tools\\sync_to_public.py" --test --commit
+
+if errorlevel 1 (
+    echo.
+    echo [경고] 동기화 또는 테스트 중 오류가 발생했습니다.
+    pause
+    exit /b 1
+)
+
+echo.
+echo ===============================================================================
+echo  [완료] 대외 공개용 리포지토리 동기화 및 단위 테스트 검증이 완료되었습니다.
+echo ===============================================================================
+echo.
+pause
+""")
 DISTRIBUTED_BATS = (
     ("00_새자료_추가_및_DB동기화.bat", SYSTEM_BAT_00),
     ("01_웹대시보드_실행.bat", SYSTEM_BAT_01),
@@ -483,4 +513,7 @@ DISTRIBUTED_BATS = (
     ("05_통합검색프로그램_실행.bat", SYSTEM_BAT_05),
     ("07_기존자료_안전마이그레이션.bat", SYSTEM_BAT_07),
 )
-SOURCE_ONLY_BATS = (("06_배포패키지_동기화.bat", SYSTEM_BAT_06),)
+SOURCE_ONLY_BATS = (
+    ("06_배포패키지_동기화.bat", SYSTEM_BAT_06),
+    ("08_대외공개용_동기화.bat", SYSTEM_BAT_08),
+)

@@ -29,9 +29,7 @@ class TestSaveConfigConcurrency(unittest.TestCase):
         shutil.rmtree(self.temp_dir, ignore_errors=True)
 
     def _read(self):
-        return json.loads(
-            (self.base_dir / "config.json").read_text(encoding="utf-8")
-        )
+        return json.loads((self.base_dir / "config.json").read_text(encoding="utf-8"))
 
     def test_concurrent_different_keys_both_survive(self):
         barrier = threading.Barrier(2)

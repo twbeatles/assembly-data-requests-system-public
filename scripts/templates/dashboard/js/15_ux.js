@@ -282,33 +282,11 @@ function buildTopicChips() {
   if (entries.length) rebuildChipGroup('topic-chips', 'topic', entries);
 }
 
-// 기관 칩도 데이터의 institution 빈도로 만든다. 고정 칩(국회·상급감독기관 등)은 다른 부서·기관
-// 배포본에서 0건 칩이 되거나, 실제로 많은 기관이 빠졌다. 건수는 필터와 같은 규칙(부분일치)으로 센다.
-function buildInstChips() {
-  if (!_UXD || typeof rebuildChipGroup !== 'function') return;
-  const docs = (typeof DOCUMENTS !== 'undefined' && DOCUMENTS) || [];
-  const names = new Map();
-  docs.forEach(d => {
-    const v = String((d && d.institution) || '').trim();
-    if (v) names.set(v, (names.get(v) || 0) + 1);
-  });
-  if (!names.size) return;
-  const top = Array.from(names.entries()).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([v]) => v);
-  const entries = top.map(v => ({
-    value: v,
-    label: `${v} (${docs.filter(d => d && d.institution && String(d.institution).includes(v)).length})`
-  }));
-  rebuildChipGroup('inst-chips', 'inst', entries);
-}
-
 if (typeof _UXG.buildDynamicFilters === 'function') {
   const _buildDynamicFilters = _UXG.buildDynamicFilters;
   _UXG.buildDynamicFilters = function (...args) {
     const r = _buildDynamicFilters.apply(this, args);
-    try { buildInstChips(); } catch (e) {}
     try { buildTopicChips(); } catch (e) {}
-    // 위에서 다시 만든 칩도 Tab·Enter로 누를 수 있게 한다(원래 함수의 syncChipA11y는 그 전에 돌았다).
-    try { if (typeof syncChipA11y === 'function') syncChipA11y(); } catch (e) {}
     try { refreshDueSummary(); } catch (e) {}
     return r;
   };
@@ -751,36 +729,25 @@ function refreshSimilarPanel() {
   if (typeof bodiesLoading === 'function' && bodiesLoading()) {
     list.innerHTML = '<div class="similar-hint">답변서 본문을 불러오는 중입니다. 잠시 뒤에 더 정확하게 찾아 줍니다.</div>';
   }
-  // 낱말마다 따로 평가해, 겹치는 낱말이 많은 답변이 앞에 오게 한다. 예전에는 'A OR B OR C'로
-  // 한 번에 봐서 낱말 하나만 걸린 답변과 셋 다 걸린 답변이 같은 줄에 섰다.
-  // 화면의 연도·기관·즐겨찾기 칩은 보지 않는다 — 추천이 메인 목록 필터에 묶이면 안 된다.
-  let preparedList = null;
+  let prepared = null;
   try {
-    preparedList = keys.map(k => prepareSearchQuery(k));
+    prepared = prepareSearchQuery(keys.join(' OR '));
   } catch (e) {
     return;
   }
   const scored = [];
   const push = (item, kind) => {
-    let hits = 0;
-    let total = 0;
-    for (const prepared of preparedList) {
-      let s = -1;
-      try {
-        s = matchSearchItem(item, prepared, false, true);
-      } catch (e) {
-        s = -1;
-      }
-      if (s >= 0) {
-        hits += 1;
-        total += s;
-      }
+    let s = -1;
+    try {
+      s = matchSearchItem(item, prepared, false);
+    } catch (e) {
+      s = -1;
     }
-    if (hits) scored.push({ item, kind, hits, score: total });
+    if (s >= 0) scored.push({ item, kind, score: s });
   };
   ((typeof DOCUMENTS !== 'undefined' && DOCUMENTS) || []).forEach(d => push(d, 'doc'));
   ((typeof QA_ITEMS !== 'undefined' && QA_ITEMS) || []).forEach(q => push(q, 'qa'));
-  scored.sort((a, b) => (b.hits - a.hits) || (b.score - a.score));
+  scored.sort((a, b) => b.score - a.score);
   const top = scored.slice(0, 5);
   if (count) count.textContent = top.length ? `${top.length}건` : '';
   list.replaceChildren();
@@ -901,8 +868,7 @@ function initLedgerLinkRow(item) {
   sel.replaceChildren();
   const cur = item.linked_doc_id || '';
   const docs = ((typeof DOCUMENTS !== 'undefined' && DOCUMENTS) || [])
-    .slice()
-    .sort((a, b) => String((b && (b.request_date || b.year)) || '')
+    .toSorted((a, b) => String((b && (b.request_date || b.year)) || '')
       .localeCompare(String((a && (a.request_date || a.year)) || '')))
     .slice(0, 200);
   const empty = _UXD.createElement('option');
@@ -989,7 +955,7 @@ async function refreshConnStatus() {
   if (offline) {
     let n = 0;
     try {
-      n = JSON.parse(localStorage.getItem('datareq_local_ledger') || '[]').length;
+      n = JSON.parse(localStorage.getItem('kocsc_local_ledger') || '[]').length;
     } catch (e) {
       n = 0;
     }

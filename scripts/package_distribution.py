@@ -10,7 +10,11 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 DIST_ROOT = ROOT_DIR / "배포용_자료요구_통합검색시스템"
 
 
-from distribution.copy import mirror_markdown_tree, safe_copy_file
+from distribution.copy import (
+    copy_fast_binaries,
+    mirror_markdown_tree,
+    safe_copy_file,
+)
 
 
 def resolve_exe_src() -> Path:
@@ -489,6 +493,9 @@ def main():
         safe_copy_file(drop_src_readme, drop_dst / "README_여기에_파일을_넣으세요.txt")
 
     # Sync scripts directory to distribution package (including subpackages db, extractors, services, templates)
+    # + Rust 가속 바이너리 번들 (.fast/lib -> <배포본>/.fast/lib).
+    # 상대 경로가 원본과 같아 교체 블록 로더가 그대로 동작하고,
+    # 바이너리가 없거나 Python 3.9 환경이면 ImportError → Python 폴백이다.
     scripts_src = ROOT_DIR / "scripts"
     scripts_dst = DIST_ROOT / "scripts"
     scripts_dst.mkdir(exist_ok=True)
@@ -506,6 +513,7 @@ def main():
         else:
             shutil.copy2(item, dst_item)
     print("✓ 스크립트 및 모듈 서브패키지 동기화 완료")
+    copy_fast_binaries(DIST_ROOT, scripts_src)
 
     md_src_dir = ROOT_DIR / "_parsed_markdown"
     md_dst_dir = DIST_ROOT / "_parsed_markdown"

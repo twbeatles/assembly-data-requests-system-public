@@ -4,9 +4,6 @@
 
 본 가이드는 **① 동봉된 설치파일을 통한 문서 파싱**, **② KorDoc MCP(Model Context Protocol) 연동 파싱**, **③ 스마트시스템 DB 자동 적재 워크플로우**를 상세히 안내합니다.
 
-- **공식 저장소**: [https://github.com/chrisryugj/kordoc](https://github.com/chrisryugj/kordoc)
-- **공식 다운로드 (Releases)**: [https://github.com/chrisryugj/kordoc/releases](https://github.com/chrisryugj/kordoc/releases)
-
 ---
 
 ## 1. 동봉된 KorDoc AI 설치 파일 (`KorDoc.AI_1.5.1_x64_ko-KR.msi`)
@@ -117,7 +114,7 @@ AI 챗봇이나 에이전트에게 다음과 같이 요청하여 즉시 파싱�
 [자료요구_통합검색_대시보드.html 실시간 웹 검색 가능!]
 ```
 
-대시보드 HTML에는 파싱된 마크다운 **전문**이 들어갑니다. 용량을 이유로 본문을 빼지 않습니다. (원문 보존 정책)
+대시보드 HTML에는 파싱된 마크다운 **전문**이 들어갑니다. 용량을 이유로 본문을 빼지 않습니다. (`AGENTS.md` 전문 보존 정책)
 
 ---
 
@@ -131,7 +128,7 @@ AI 챗봇이나 에이전트에게 다음과 같이 요청하여 즉시 파싱�
 - **어느 엔진으로 변환됐는지:** `parsing_report.json`의 `kordoc_version`(전체)과 문서별 `kordoc_version`에 기록됩니다. 2026-11-12 이전에 변환된 문서는 기록이 없습니다.
 - **엔진을 올린 뒤 점검할 것:** 새 문서 몇 건의 `_parsed_markdown/*.md`에서 표·글자 모양(`**`)이 깨지지 않았는지, 대시보드 검색이 되는지 확인합니다. 글자 중간에 끼는 굵게 표시(`**2**018`)는 DB를 만들 때 자동으로 정리됩니다.
 - **지원하지 않는 형식:** 이 시스템은 HWP·HWPX·XLSX·PDF만 변환합니다. 투입 폴더의 txt·csv·zip·png 등은 건너뛰고 00번 로그에 건수만 알립니다. 요구 내용이 txt 메일이나 이미지로만 있는 경우 HWP/PDF로 저장해서 넣어야 검색됩니다.
-- **156MB 넘는 XLSX:** 새 엔진도 압축 해제 크기 한도(100MB)로 변환하지 못하며, 이 경우 상위 500행·30열 대체 추출이 쓰입니다.
+- **156MB 넘는 XLSX:** 새 엔진도 압축 해제 크기 한도(100MB)로 변환하지 못하며, 이 경우 상위 500행·30열 대체 추출이 쓰입니다(AGENTS.md의 사용자 확정 예외).
 
 ---
 

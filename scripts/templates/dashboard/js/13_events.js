@@ -86,13 +86,11 @@ document.addEventListener('DOMContentLoaded', async () => {
   document.getElementById('btn-view-card').addEventListener('click', () => {
     setView('card');
     saveViewPrefs();
-    render();
   });
 
   document.getElementById('btn-view-table').addEventListener('click', () => {
     setView('table');
     saveViewPrefs();
-    render();
   });
 
   document.getElementById('modal-close').addEventListener('click', closeModal);

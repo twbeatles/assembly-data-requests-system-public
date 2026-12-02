@@ -1,5 +1,4 @@
 import json
-import os
 from pathlib import Path
 
 DEFAULT_CONFIG = {
@@ -142,12 +141,17 @@ def get_config(base_dir=None) -> dict:
 
 
 def save_config(new_config: dict, base_dir=None) -> bool:
-    from file_lock import file_lock, unique_tmp_path
+    from file_lock import file_lock, replace_atomic, unique_tmp_path
 
     cfg_path = get_config_path(base_dir)
     # 읽고-고치고-쓰기를 프로세스 간 잠금 안에서 한다. 관리자 빈도의 호출이지만
     # 02 서버와 06 배포 동기화가 같은 파일을 다루면 한쪽 저장이 사라진다. (ISSUE-001)
-    with file_lock(cfg_path):
+    with file_lock(cfg_path) as locked:
+        if not locked:
+            print(
+                f"[system_config] 설정 파일 잠금을 잡지 못해 저장하지 않습니다 ({cfg_path})"
+            )
+            return False
         try:
             _user_cfg, error = read_user_config(cfg_path)
         except OSError as e:
@@ -170,7 +174,7 @@ def save_config(new_config: dict, base_dir=None) -> bool:
         try:
             with open(tmp_path, "w", encoding="utf-8") as f:
                 json.dump(current, f, ensure_ascii=False, indent=2)
-            os.replace(tmp_path, cfg_path)
+            replace_atomic(tmp_path, cfg_path)
             return True
         except Exception as e:
             print(f"[system_config] 설정 파일 저장 오류 ({cfg_path}): {e}")

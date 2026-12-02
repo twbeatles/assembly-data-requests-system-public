@@ -866,14 +866,16 @@ class TestEstimateFollowUps(Fixture):
     def test_invalid_calendar_dates_are_not_fabricated(self):
         from extractors.ledger.dates import normalize_ledger_date as n
 
-        self.assertEqual(n("0528", "2018"), "2018-05-28")
-        self.assertEqual(n("9. 7.", "2021"), "2021-09-07")
-        self.assertEqual(n("250115", "2025"), "2025-01-15")
-        self.assertEqual(n("20240229", "2024"), "2024-02-29")
-        self.assertEqual(n("0231", "2026"), "0231", "달력에 없는 날짜는 원래 값 유지")
-        self.assertEqual(n("251345", "2025"), "251345")
-        self.assertEqual(n("991231", "2026"), "991231", "2099년으로 읽지 않는다")
-        self.assertEqual(n("20250230", "2025"), "20250230")
+        self.assertEqual(n("0528", "2018", 2027), "2018-05-28")
+        self.assertEqual(n("9. 7.", "2021", 2027), "2021-09-07")
+        self.assertEqual(n("250115", "2025", 2027), "2025-01-15")
+        self.assertEqual(n("20240229", "2024", 2027), "2024-02-29")
+        self.assertEqual(
+            n("0231", "2026", 2027), "0231", "달력에 없는 날짜는 원래 값 유지"
+        )
+        self.assertEqual(n("251345", "2025", 2027), "251345")
+        self.assertEqual(n("991231", "2026", 2027), "991231", "2099년으로 읽지 않는다")
+        self.assertEqual(n("20250230", "2025", 2027), "20250230")
 
     def test_daily_snapshot_survives_rolling_backups(self):
         from extractors.ledger import workbook
@@ -1028,7 +1030,7 @@ const document = {
 };
 """
         out = run_js(
-            ["isChoseongOnly", "looseTokenPattern", "applyDomHighlight"],
+            ["isChoseongOnly", "applyDomHighlight"],
             """
 applyDomHighlight({}, ['텔레그램']);
 console.log(JSON.stringify(texts.map(t => {
@@ -1048,7 +1050,7 @@ console.log(JSON.stringify(texts.map(t => {
         """R4-06 / R4-15a."""
         prelude = """
 const window = { location: { protocol: 'file:' } };
-const store = { datareq_local_ledger: JSON.stringify([{ ledger_id: 'LOCAL-2026-b' }, { ledger_id: 'LOCAL-2026-a' }, { ledger_id: 'REQ-2026-001' }]) };
+const store = { kocsc_local_ledger: JSON.stringify([{ ledger_id: 'LOCAL-2026-b' }, { ledger_id: 'LOCAL-2026-a' }, { ledger_id: 'REQ-2026-001' }]) };
 const localStorage = { getItem: k => store[k] || null, setItem: (k, v) => { store[k] = v; } };
 """
         out = run_js(

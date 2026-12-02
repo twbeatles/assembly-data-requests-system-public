@@ -7,6 +7,8 @@ from search.lang import (
     _CHOSEONG_MAX_LEN,
     EXACT_MATCH_FIELDS,
     get_choseong,
+    hybrid_match,
+    is_hybrid_term,
     strip_particle,
 )
 from search.parse import _expand_terms
@@ -125,6 +127,10 @@ def row_matches(
                     " ".join(get_choseong(c) for c in choseong_texts)
                 )
             return lower in choseong_blob
+        if is_hybrid_term(lower):
+            # 완성형+초성 혼합(예: '예ㅅㅇ'). LIKE·FTS로 좁힐 수 없어 원문 그대로 본다.
+            # 대시보드 hybridRe와 같은 판정이다.
+            return any(hybrid_match(lower, texts[i]) for i in range(len(texts)))
         stem = strip_particle(lower)
         variants = {lower, stem}
         if use_synonyms:
@@ -164,6 +170,10 @@ def score_row(plan: dict, weighted_texts, use_synonyms: bool = False) -> int:
                 score += weight * 2
         for terms in plan.get("groups") or ():
             for t in terms:
+                if is_hybrid_term(t):
+                    if hybrid_match(t.lower(), text):
+                        score += weight
+                    continue
                 if _term_matches(t, blob_nospace, cho, use_synonyms):
                     score += weight
     return score
@@ -172,3 +182,53 @@ def score_row(plan: dict, weighted_texts, use_synonyms: bool = False) -> int:
 def plan_is_empty(plan: dict) -> bool:
     """검색어가 실질적으로 비어 있는가(필드 한정자만 있는 경우 포함)."""
     return not plan["groups"] and not plan["phrases"] and not plan["neg"]
+
+
+# >>> fast-anything: search.match.score_row >>>
+# Uses the verified Rust port. FAST_ANYTHING_DISABLE=1 runs the Python above instead.
+# Undo with:  fast-anything disable search.match.score_row
+def _fast_anything_load():  # pyright: ignore[reportRedeclaration]
+    import os, sys  # noqa: E401, I001
+
+    if os.environ.get("FAST_ANYTHING_DISABLE"):
+        return None
+    lib = os.path.normpath(
+        os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../.fast/lib")
+    )
+    if lib not in sys.path:
+        sys.path.append(lib)
+    try:
+        from fa_search_match_score_row import score_row  # pyright: ignore[reportMissingImports]
+    except ImportError:
+        return None
+    return score_row
+
+
+score_row = _fast_anything_load() or score_row
+del _fast_anything_load
+# <<< fast-anything: search.match.score_row <<<
+
+
+# >>> fast-anything: search.match._nospace_lower >>>
+# Uses the verified Rust port. FAST_ANYTHING_DISABLE=1 runs the Python above instead.
+# Undo with:  fast-anything disable search.match._nospace_lower
+def _fast_anything_load():  # pyright: ignore[reportRedeclaration]
+    import os, sys  # noqa: E401, I001
+
+    if os.environ.get("FAST_ANYTHING_DISABLE"):
+        return None
+    lib = os.path.normpath(
+        os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../.fast/lib")
+    )
+    if lib not in sys.path:
+        sys.path.append(lib)
+    try:
+        from fa_search_match__nospace_lower import _nospace_lower  # pyright: ignore[reportMissingImports]
+    except ImportError:
+        return None
+    return _nospace_lower
+
+
+_nospace_lower = _fast_anything_load() or _nospace_lower
+del _fast_anything_load
+# <<< fast-anything: search.match._nospace_lower <<<

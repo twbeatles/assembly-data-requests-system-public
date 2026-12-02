@@ -99,7 +99,7 @@ class PortalServer(ThreadingHTTPServer):
         if not password_login and oidc_provider is None:
             raise ValueError("비밀번호 로그인을 끄려면 OIDC 설정이 필요합니다.")
         self.db = db
-        # 02번 대장 DB(data_requests.db). 없으면 대외 제출 확인 시 자동 연계 안 함.
+        # 02번 대장 DB(data_requests.db). 있으면 대외 제출 확인 시 자동 연계한다.
         self.ledger_db = ledger_db
         self.secret = secrets.token_bytes(32)
         self.login_attempts = []

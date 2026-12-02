@@ -85,7 +85,7 @@ def main():
                 except Exception:
                     pass
 
-    if in_distribution:
+    if in_distribution or "--local-only" in sys.argv[1:]:
         return
 
     # 3. Distribution Directory (if exists)

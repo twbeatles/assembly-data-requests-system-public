@@ -262,7 +262,7 @@ class TestDashboardHeaderConfig(unittest.TestCase):
 
         r = DashboardRenderer()
         cfg = {
-            "department_name": "기획예산팀",
+            "department_name": "통신심의팀",
             "agency_name": "공공기관",
             "system_title": "자료요구 검색",
             "system_subtitle": "전문 & 협업</script>",
@@ -284,8 +284,8 @@ console.log(JSON.stringify({ h1: `${appConfig.department_name} ${cleanTitle}`, s
 """
         )
         res = run_node([], body)
-        self.assertEqual(res["h1"], "기획예산팀 자료요구 검색")
-        self.assertEqual(res["sub"], "공공기관 기획예산팀 | 전문 & 협업</script>")
+        self.assertEqual(res["h1"], "통신심의팀 자료요구 검색")
+        self.assertEqual(res["sub"], "공공기관 통신심의팀 | 전문 & 협업</script>")
         self.assertNotIn(
             "전문 & 협업</script>", html, "설정값이 스크립트 블록을 끊으면 안 된다"
         )

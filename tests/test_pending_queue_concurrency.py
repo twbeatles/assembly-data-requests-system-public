@@ -72,6 +72,21 @@ class TestPendingQueueConcurrency(unittest.TestCase):
         }
         self.assertEqual(self._queued_ledger_ids(), expected)
 
+    def test_lock_failure_is_reported_not_silent(self):
+        """파일 잠금을 잡지 못하면 언락 진행 대신 실패로 돌려준다.
+        조용히 옛날 동작으로 복귀하면 크로스 프로세스 경합이 다시 열린다."""
+        import contextlib
+        from unittest import mock
+
+        @contextlib.contextmanager
+        def _unlocked(_path):
+            yield False
+
+        with mock.patch("services.excel_sync.pending.file_lock", side_effect=_unlocked):
+            item = {"ledger_id": "REQ-2026-001", "title": "잠금 실패"}
+            self.assertFalse(self.svc_a._enqueue_pending(item, "insert"))
+            self.assertFalse((self.base_dir / ".excel_pending_queue.json").exists())
+
     def test_locked_excel_enqueue_does_not_deadlock(self):
         """sync_item_to_excel의 잠금 경로가 _enqueue_pending과 같은 락을
         중첩해서 잡으면 영원히 멈춘다. 스레드 + join 타임아웃으로 검증한다."""

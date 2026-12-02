@@ -158,8 +158,8 @@ def test_joint_and_per_question_routing_through_finalize(pilot):  # noqa: F811
 
 
 def test_unanswered_question_needs_exception_and_answered_question_cannot_be_deleted(
-    pilot,  # noqa: F811
-):
+    pilot,
+):  # noqa: F811
     db, users = pilot
     planning, ops, reviewer, lead = (
         users[x] for x in ("planning", "operations", "reviewer", "lead")

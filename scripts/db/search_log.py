@@ -42,6 +42,11 @@ _DROPPED = 0
 _DROPPED_LOCK = threading.Lock()
 _IMPORTED = set()
 _IMPORTED_LOCK = threading.Lock()
+# 스키마 확인을 마친 (경로 → 파일 서명). 검색마다 DDL 3건+commit을 반복하면
+# 검색 한 번에 수 ms가 관측 로그에서만 든다. 서명이 같으면 DDL을 건너뛴다.
+# DDL은 IF NOT EXISTS라 건너뛰기가 틀려도 INSERT 실패 → dropped 카운터로만 남는다.
+_ENSURED_SIGS = {}
+_ENSURED_LOCK = threading.Lock()
 
 
 def dropped_count() -> int:
@@ -69,11 +74,25 @@ def connect(path) -> sqlite3.Connection:
     return conn
 
 
+def _file_sig(path):
+    try:
+        st = Path(path).stat()
+    except OSError:
+        return None
+    return (st.st_mtime_ns, st.st_size)
+
+
 def ensure_log_db(path, legacy_db_path=None) -> None:
     """로그 DB 스키마를 준비하고, 구 본체 DB의 기존 행을 한 번만 가져온다."""
     path = Path(path)
     ensure_writable(path, "검색 로그 DB")
     path.parent.mkdir(parents=True, exist_ok=True)
+    key = str(path)
+    sig = _file_sig(path)
+    if sig is not None:
+        with _ENSURED_LOCK:
+            if _ENSURED_SIGS.get(key) == sig:
+                return
     conn = connect(path)
     try:
         conn.execute(SEARCH_LOG_DDL)
@@ -83,6 +102,10 @@ def ensure_log_db(path, legacy_db_path=None) -> None:
     finally:
         conn.close()
     _import_legacy_once(path, legacy_db_path)
+    sig = _file_sig(path)
+    if sig is not None:
+        with _ENSURED_LOCK:
+            _ENSURED_SIGS[key] = sig
 
 
 def _import_legacy_once(path, legacy_db_path) -> None:
@@ -128,29 +151,62 @@ def _import_legacy_once(path, legacy_db_path) -> None:
         pass
 
 
+def _force_ensure(path, legacy_db_path=None) -> None:
+    """서명 가드를 무시하고 스키마를 다시 만든다(테이블 소실 복구용)."""
+    key = str(Path(path))
+    with _ENSURED_LOCK:
+        _ENSURED_SIGS.pop(key, None)
+    ensure_log_db(path, legacy_db_path)
+
+
+def _remember_sig(path) -> None:
+    sig = _file_sig(path)
+    if sig is not None:
+        with _ENSURED_LOCK:
+            _ENSURED_SIGS[str(Path(path))] = sig
+
+
 def append(
     path, *, query, mode, result_count, elapsed_ms, used_fts, legacy_db_path=None
 ) -> bool:
     """관측 행 1건을 기록한다. 실패해도 예외를 내지 않고 False를 돌려준다."""
+    row = (
+        str(query)[:300],
+        mode,
+        int(result_count),
+        int(elapsed_ms),
+        1 if used_fts else 0,
+        datetime.datetime.now().isoformat(timespec="seconds"),
+    )
     try:
         ensure_log_db(path, legacy_db_path)
-        conn = connect(path)
         try:
-            conn.execute(
-                "INSERT INTO search_log (query, mode, result_count, elapsed_ms, "
-                "used_fts, searched_at) VALUES (?, ?, ?, ?, ?, ?)",
-                (
-                    str(query)[:300],
-                    mode,
-                    int(result_count),
-                    int(elapsed_ms),
-                    1 if used_fts else 0,
-                    datetime.datetime.now().isoformat(timespec="seconds"),
-                ),
-            )
-            conn.commit()
-        finally:
-            conn.close()
+            conn = connect(path)
+            try:
+                conn.execute(
+                    "INSERT INTO search_log (query, mode, result_count, elapsed_ms, "
+                    "used_fts, searched_at) VALUES (?, ?, ?, ?, ?, ?)",
+                    row,
+                )
+                conn.commit()
+            finally:
+                conn.close()
+        except sqlite3.OperationalError as exc:
+            if "no such table" not in str(exc).lower():
+                raise
+            # 다른 프로세스가 테이블을 걷어냈다. 스키마를 다시 만들고 한 번만 재시도한다.
+            _force_ensure(path, legacy_db_path)
+            conn = connect(path)
+            try:
+                conn.execute(
+                    "INSERT INTO search_log (query, mode, result_count, elapsed_ms, "
+                    "used_fts, searched_at) VALUES (?, ?, ?, ?, ?, ?)",
+                    row,
+                )
+                conn.commit()
+            finally:
+                conn.close()
+        _remember_sig(path)
         return True
     except Exception:
         _note_dropped()

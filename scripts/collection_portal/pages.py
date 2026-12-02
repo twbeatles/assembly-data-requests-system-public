@@ -944,10 +944,7 @@ def finals_panel(conn, actor, csrf, request, assignments):
                     + ". 엑셀·대장을 확인한 뒤 아래에서 수동 확인하세요.</p>"
                 )
             elif state == "failed":
-                content += (
-                    '<p class="alert">대장 자동 반영에 실패했습니다. '
-                    "아래 재시도 버튼을 눌러 주세요.</p>"
-                )
+                content += '<p class="alert">대장 자동 반영에 실패했습니다. 아래 재시도 버튼을 눌러 주세요.</p>'
             if state in ("failed", "pending", "conflict"):
                 content += form(
                     path + "/ledger",

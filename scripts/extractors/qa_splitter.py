@@ -14,7 +14,7 @@ try:
 except ImportError:
     from extractors.text_extractor import clean_for_excel
 
-# 국정감사·업무보고 서면답변서: `<홍길동 위원>` 줄 다음에 `1.` 또는 `1-2.` 질의 줄이 온다.
+# 국정감사·업무보고 서면답변서: `<김현 위원>` 줄 다음에 `1.` 또는 `1-2.` 질의 줄이 온다.
 # 일반 분할 규칙은 `1-2.`를 질의 번호로 보지 않아(소항목과 구분이 안 됨) 11개 질의 중
 # 4개만 잡고 나머지를 앞 질의의 답변에 섞었다. 질의자 표지가 있는 문서는 표지 단위로 나눈다.
 WRITTEN_ANSWER_TAG_RE = re.compile(

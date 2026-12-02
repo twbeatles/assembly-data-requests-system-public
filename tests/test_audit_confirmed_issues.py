@@ -899,7 +899,7 @@ class TestRemoteImageBlocked(unittest.TestCase):
                 '<img src="http://evil.example/x.png">',
                 '<img src="image_001.png" alt="image">',
                 '<img src="data:image/png;base64,iVBORw0KGgo=" alt="inline">',
-                '<a href="https://example.org/">링크</a>',
+                '<a href="https://www.kocsc.or.kr/">링크</a>',
             ]
         )
         self.assertNotIn(
@@ -923,6 +923,6 @@ class TestRemoteImageBlocked(unittest.TestCase):
             out['<img src="data:image/png;base64,iVBORw0KGgo=" alt="inline">'],
         )
         self.assertIn(
-            'href="https://example.org/"',
-            out['<a href="https://example.org/">링크</a>'],
+            'href="https://www.kocsc.or.kr/"',
+            out['<a href="https://www.kocsc.or.kr/">링크</a>'],
         )

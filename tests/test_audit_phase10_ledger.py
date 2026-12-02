@@ -208,8 +208,8 @@ class TestQueueReplayConflicts(Fixture):
                     [
                         "1",
                         "",
-                        "김보좌",
-                        "업무보고 자료 관련 문의",
+                        "박소영",
+                        "방미심위 업무보고 자료 관련 문의",
                         "제출",
                         "시스템",
                         "",
@@ -217,14 +217,14 @@ class TestQueueReplayConflicts(Fixture):
                     [
                         "2",
                         "",
-                        "이보좌",
-                        "처리 대기 건수 현행화 요청",
+                        "박민성",
+                        "심의 대기 건수 현행화 요청",
                         "제출",
                         "시스템",
                         "",
                     ],
                 ],
-                "2025": [["133", "", "박보좌", "", "제출", "시스템", ""]],
+                "2025": [["133", "", "김기호", "", "제출", "시스템", ""]],
             },
             with_id=False,
         )
@@ -286,14 +286,14 @@ class TestQueueReplayConflicts(Fixture):
         rows_2025 = self.rows(excel, "2025")
         self.assertEqual(
             [r["요구자료"] for r in rows_2026],
-            ["업무보고 자료 관련 문의", "처리 대기 건수 현행화 요청"],
+            ["방미심위 업무보고 자료 관련 문의", "심의 대기 건수 현행화 요청"],
         )
         self.assertTrue(
             all(r["제출"] == "제출" for r in rows_2026), "실제 행이 [삭제]되면 안 된다"
         )
         self.assertEqual(
             [r["보좌관"] for r in rows_2025],
-            ["박보좌"],
+            ["김기호"],
             "2025 실제 행이 옮겨지거나 지워지면 안 된다",
         )
         self.assertEqual(svc.pending_count(), 0)

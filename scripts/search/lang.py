@@ -2,6 +2,7 @@
 """검색 어휘 자원(SRP: 상수·정규화·초성·날짜)."""
 
 import calendar
+import functools
 import re
 
 # FTS5 trigram은 3글자 단위로 색인한다. 이보다 짧은 토큰은 MATCH로 표현할 수 없다.
@@ -42,10 +43,6 @@ NOSPACE_CODEPOINTS = (
     12288,
 )
 KOREAN_PARTICLES = (
-    "에서는",
-    "에게는",
-    "으로는",
-    "에서도",
     "에서",
     "으로",
     "에게",
@@ -53,10 +50,6 @@ KOREAN_PARTICLES = (
     "부터",
     "보다",
     "처럼",
-    "에는",
-    "에도",
-    "로는",
-    "이나",
     "을",
     "를",
     "이",
@@ -71,10 +64,8 @@ KOREAN_PARTICLES = (
     "도",
     "만",
     "나",
+    "이나",
 )
-# 긴 조사부터 본다. 예전에는 "나"를 "이나"보다 먼저 봐서 "예산이나"가 "예산이"로 잘렸다.
-# 대시보드 `01_search.js`의 KOREAN_PARTICLES_LONGEST_FIRST와 같은 규칙이다.
-_PARTICLES_LONGEST_FIRST = tuple(sorted(KOREAN_PARTICLES, key=len, reverse=True))
 CHOSEONG_LIST = "ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ"
 # 초성 사본을 만들 최대 길이. 문서 전문에 초성 변환을 걸면 검색 한 번에 수백만 글자를 돈다.
 # 초성 검색은 제목·요구자처럼 짧은 필드에서만 뜻이 있다.
@@ -123,7 +114,7 @@ def _clean_term(term: str) -> str:
 def strip_particle(word: str) -> str:
     if not word or len(word) <= 2:
         return word
-    for p in _PARTICLES_LONGEST_FIRST:
+    for p in KOREAN_PARTICLES:
         if len(word) > len(p) + 1 and word.endswith(p):
             return word[: -len(p)]
     return word
@@ -138,6 +129,51 @@ def get_choseong(text: str) -> str:
         elif not ch.isspace():
             out.append(ch)
     return "".join(out)
+
+
+def is_hybrid_term(term: str) -> bool:
+    """완성형+초성 혼합 질의인가(예: '예ㅅㅇ', '자ㄹ요구').
+
+    초성만도 평범한 낱말도 아니라서, SQL LIKE·FTS MATCH로는 표현할 수 없고
+    파이썬 정규식으로 평가한다. 판정 기준은 대시보드 `04_search_tokens.js`의
+    `hybridRe` 분기와 같다(초성이 아닌데 자모를 포함).
+    """
+    lower = str(term or "").lower()
+    return (
+        bool(lower)
+        and bool(_JAMO_RE.search(lower))
+        and not bool(re.fullmatch(r"[ㄱ-ㅎ]+", lower))
+    )
+
+
+@functools.lru_cache(maxsize=1024)
+def hybrid_regex_compiled(term_lower: str) -> "re.Pattern[str]":
+    """하이브리드 질의를 정규식으로 만든다. 대시보드 `buildHybridKoreanRegex`와 같은 규칙.
+
+    초성 자모 한 글자는 `[자모 + 해당 음절 범위]` 문자 클래스로, 나머지는 정규식
+    특수문자만 이스케이프한 리터럴로 둔다. 대소문자는 호출자가 맞춘다.
+    """
+    parts = []
+    for ch in term_lower:
+        idx = CHOSEONG_LIST.find(ch)
+        if idx >= 0:
+            start = 0xAC00 + idx * 21 * 28
+            parts.append("[%s%s-%s]" % (ch, chr(start), chr(start + 21 * 28 - 1)))
+        elif ch in ".*+?^${}()|[]\\":
+            parts.append("\\" + ch)
+        else:
+            parts.append(ch)
+    return re.compile("".join(parts), re.IGNORECASE)
+
+
+def hybrid_match(term_lower: str, text) -> bool:
+    """하이브리드 질의가 텍스트에 맞는가. 본문 전체에 걸어도 될 만큼 가볍다."""
+    if not text:
+        return False
+    try:
+        return hybrid_regex_compiled(term_lower).search(str(text)) is not None
+    except re.error:
+        return False
 
 
 def normalize_date(value: str, end_of_range: bool = False) -> str:
@@ -177,3 +213,78 @@ def normalize_date(value: str, end_of_range: bool = False) -> str:
             return f"{year}-{month}-{last}"
         return f"{year}-{month}-01"
     return f"{year}-{month}-{parts[2].zfill(2)}"
+
+
+# >>> fast-anything: search.lang.strip_particle >>>
+# Uses the verified Rust port. FAST_ANYTHING_DISABLE=1 runs the Python above instead.
+# Undo with:  fast-anything disable search.lang.strip_particle
+def _fast_anything_load():  # pyright: ignore[reportRedeclaration]
+    import os, sys  # noqa: E401, I001
+
+    if os.environ.get("FAST_ANYTHING_DISABLE"):
+        return None
+    lib = os.path.normpath(
+        os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../.fast/lib")
+    )
+    if lib not in sys.path:
+        sys.path.append(lib)
+    try:
+        from fa_search_lang_strip_particle import strip_particle  # pyright: ignore[reportMissingImports]
+    except ImportError:
+        return None
+    return strip_particle
+
+
+strip_particle = _fast_anything_load() or strip_particle
+del _fast_anything_load
+# <<< fast-anything: search.lang.strip_particle <<<
+
+
+# >>> fast-anything: search.lang.get_choseong >>>
+# Uses the verified Rust port. FAST_ANYTHING_DISABLE=1 runs the Python above instead.
+# Undo with:  fast-anything disable search.lang.get_choseong
+def _fast_anything_load():  # pyright: ignore[reportRedeclaration]
+    import os, sys  # noqa: E401, I001
+
+    if os.environ.get("FAST_ANYTHING_DISABLE"):
+        return None
+    lib = os.path.normpath(
+        os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../.fast/lib")
+    )
+    if lib not in sys.path:
+        sys.path.append(lib)
+    try:
+        from fa_search_lang_get_choseong import get_choseong  # pyright: ignore[reportMissingImports]
+    except ImportError:
+        return None
+    return get_choseong
+
+
+get_choseong = _fast_anything_load() or get_choseong
+del _fast_anything_load
+# <<< fast-anything: search.lang.get_choseong <<<
+
+
+# >>> fast-anything: search.lang.is_hybrid_term >>>
+# Uses the verified Rust port. FAST_ANYTHING_DISABLE=1 runs the Python above instead.
+# Undo with:  fast-anything disable search.lang.is_hybrid_term
+def _fast_anything_load():  # pyright: ignore[reportRedeclaration]
+    import os, sys  # noqa: E401, I001
+
+    if os.environ.get("FAST_ANYTHING_DISABLE"):
+        return None
+    lib = os.path.normpath(
+        os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../.fast/lib")
+    )
+    if lib not in sys.path:
+        sys.path.append(lib)
+    try:
+        from fa_search_lang_is_hybrid_term import is_hybrid_term  # pyright: ignore[reportMissingImports]
+    except ImportError:
+        return None
+    return is_hybrid_term
+
+
+is_hybrid_term = _fast_anything_load() or is_hybrid_term
+del _fast_anything_load
+# <<< fast-anything: search.lang.is_hybrid_term <<<

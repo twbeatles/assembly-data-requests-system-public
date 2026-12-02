@@ -70,24 +70,32 @@ class TestLedgerAndServer(unittest.TestCase):
         shutil.rmtree(cls.temp_dir, ignore_errors=True)
 
     def test_normalize_ledger_date(self):
+        # ref_year는 고정값(2027): 달력 의존 없이 항상 같은 결과여야 한다.
         self.assertEqual(
-            extract_and_build_db.normalize_ledger_date("2026-01-02 00:00:00", "2026"),
+            extract_and_build_db.normalize_ledger_date(
+                "2026-01-02 00:00:00", "2026", 2027
+            ),
             "2026-01-02",
         )
         self.assertEqual(
-            extract_and_build_db.normalize_ledger_date("9. 7", "2026"), "2026-09-07"
+            extract_and_build_db.normalize_ledger_date("9. 7", "2026", 2027),
+            "2026-09-07",
         )
         self.assertEqual(
-            extract_and_build_db.normalize_ledger_date("9.4", "2026"), "2026-09-04"
+            extract_and_build_db.normalize_ledger_date("9.4", "2026", 2027),
+            "2026-09-04",
         )
         self.assertEqual(
-            extract_and_build_db.normalize_ledger_date("0528", "2018"), "2018-05-28"
+            extract_and_build_db.normalize_ledger_date("0528", "2018", 2027),
+            "2018-05-28",
         )
         self.assertEqual(
-            extract_and_build_db.normalize_ledger_date("2020-03-24", "2020"),
+            extract_and_build_db.normalize_ledger_date("2020-03-24", "2020", 2027),
             "2020-03-24",
         )
-        self.assertEqual(extract_and_build_db.normalize_ledger_date("", "2026"), "")
+        self.assertEqual(
+            extract_and_build_db.normalize_ledger_date("", "2026", 2027), ""
+        )
 
     def test_ledger_in_database(self):
         self.assertTrue(self.test_db_path.exists())

@@ -24,31 +24,37 @@ _WEEKDAY_SUFFIX = r"(?:\(\s*[월화수목금토일](?:요일)?\s*\))?"
 _ISO_DATE_RE = re.compile(r"^(\d{4})-(\d{2})-(\d{2})$")
 
 
-def coerce_ledger_date(val, year_str: str = ""):
+def coerce_ledger_date(val, year_str, ref_year):
     """웹 입력 날짜를 `YYYY-MM-DD`로 맞춘다. 빈 값은 "", 달력에 없거나 읽을 수 없는 값은 None.
 
     엑셀 파서(`normalize_ledger_date`)와 **같은 표기**를 받아들인다. 웹이 더 좁게 받으면,
     엑셀에서 들어와 화면에 그대로 보이는 값을 사용자가 다시 저장할 수 없게 된다.
+
+    `ref_year`: 2자리 연도 상한 연도(보통 `오늘 연도 + 1`). 호출자가 1회 계산해 전달한다.
+    결정성을 위해 이 함수는 달력을 직접 읽지 않는다.
     """
     if val is None:
         return ""
     s = str(val).strip()
     if not s:
         return ""
-    out = normalize_ledger_date(s, year_str)
+    out = normalize_ledger_date(s, year_str, ref_year)
     m = _ISO_DATE_RE.match(out)
     if not m or not _valid_date(int(m.group(1)), int(m.group(2)), int(m.group(3))):
         return None
     return out
 
 
-def normalize_ledger_date(val, year_str: str) -> str:
+def normalize_ledger_date(val, year_str, ref_year) -> str:
     """Normalizes various date formats in the request ledger to YYYY-MM-DD.
 
     달력에 없는 날짜(`0231`, `251345`)는 만들어 내지 않고 원래 값을 돌려준다. 예전에는 6·8자리
     숫자를 검증 없이 조립해 `2025-13-45` 같은 값이 마감일로 들어가 마감 판정에서 조용히 빠졌다.
-    6자리(YYMMDD)는 2010년~(올해+1)년만 받는다. `991231`을 2099년으로 읽지 않기 위해서다.
+    6자리(YYMMDD)는 2010년~`ref_year`년만 받는다. `991231`을 2099년으로 읽지 않기 위해서다.
     (감사 R4 4.3 — 2026-09-17 운영 대장 점검 결과 해당 값은 없었다)
+
+    `ref_year`: 2자리 연도 상한 연도(보통 `오늘 연도 + 1`). 호출자가 1회 계산해 전달한다.
+    결정성을 위해 이 함수는 달력을 직접 읽지 않는다(Rust 이식 가능).
     """
     if not val:
         return ""
@@ -80,7 +86,7 @@ def normalize_ledger_date(val, year_str: str) -> str:
             int(m_yymd.group(2)),
             int(m_yymd.group(3)),
         )
-        if 2010 <= y <= datetime.date.today().year + 1 and _valid_date(y, m, d):
+        if 2010 <= y <= ref_year and _valid_date(y, m, d):
             return f"{y:04d}-{m:02d}-{d:02d}"
         return s
     try:
@@ -101,7 +107,7 @@ def normalize_ledger_date(val, year_str: str) -> str:
             return f"{year_str}-{m:02d}-{d:02d}"
     elif len(digits) == 6:
         y, m, d = 2000 + int(digits[:2]), int(digits[2:4]), int(digits[4:])
-        if 2010 <= y <= datetime.date.today().year + 1 and _valid_date(y, m, d):
+        if 2010 <= y <= ref_year and _valid_date(y, m, d):
             return f"{y:04d}-{m:02d}-{d:02d}"
     elif len(digits) == 8:
         y, m, d = int(digits[:4]), int(digits[4:6]), int(digits[6:])
@@ -206,3 +212,80 @@ def is_ledger_data_row(ws, row: int, header_map: dict) -> bool:
             cell_text(ws, row, header_map, REQUESTER_HEADER_NAMES),
         ]
     )
+
+
+# >>> fast-anything: extractors.ledger.dates._valid_date >>>
+# Uses the verified Rust port. FAST_ANYTHING_DISABLE=1 runs the Python above instead.
+# Undo with:  fast-anything disable extractors.ledger.dates._valid_date
+def _fast_anything_load():  # pyright: ignore[reportRedeclaration]
+    import os, sys  # noqa: E401, I001
+
+    if os.environ.get("FAST_ANYTHING_DISABLE"):
+        return None
+    lib = os.path.normpath(
+        os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../../.fast/lib")
+    )
+    if lib not in sys.path:
+        sys.path.append(lib)
+    try:
+        from fa_extractors_ledger_dates__valid_date import _valid_date  # pyright: ignore[reportMissingImports]
+    except ImportError:
+        return None
+    return _valid_date
+
+
+_valid_date = _fast_anything_load() or _valid_date
+del _fast_anything_load
+# <<< fast-anything: extractors.ledger.dates._valid_date <<<
+
+
+# >>> fast-anything: extractors.ledger.dates.coerce_ledger_date >>>
+# Uses the verified Rust port. FAST_ANYTHING_DISABLE=1 runs the Python above instead.
+# Undo with:  fast-anything disable extractors.ledger.dates.coerce_ledger_date
+def _fast_anything_load():  # pyright: ignore[reportRedeclaration]
+    import os, sys  # noqa: E401, I001
+
+    if os.environ.get("FAST_ANYTHING_DISABLE"):
+        return None
+    lib = os.path.normpath(
+        os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../../.fast/lib")
+    )
+    if lib not in sys.path:
+        sys.path.append(lib)
+    try:
+        from fa_extractors_ledger_dates_coerce_ledger_date import coerce_ledger_date  # pyright: ignore[reportMissingImports]
+    except ImportError:
+        return None
+    return coerce_ledger_date
+
+
+coerce_ledger_date = _fast_anything_load() or coerce_ledger_date
+del _fast_anything_load
+# <<< fast-anything: extractors.ledger.dates.coerce_ledger_date <<<
+
+
+# >>> fast-anything: extractors.ledger.dates.normalize_ledger_date >>>
+# Uses the verified Rust port. FAST_ANYTHING_DISABLE=1 runs the Python above instead.
+# Undo with:  fast-anything disable extractors.ledger.dates.normalize_ledger_date
+def _fast_anything_load():  # pyright: ignore[reportRedeclaration]
+    import os, sys  # noqa: E401, I001
+
+    if os.environ.get("FAST_ANYTHING_DISABLE"):
+        return None
+    lib = os.path.normpath(
+        os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../../.fast/lib")
+    )
+    if lib not in sys.path:
+        sys.path.append(lib)
+    try:
+        from fa_extractors_ledger_dates_normalize_ledger_date import (  # noqa: I001  # pyright: ignore[reportMissingImports]
+            normalize_ledger_date,
+        )
+    except ImportError:
+        return None
+    return normalize_ledger_date
+
+
+normalize_ledger_date = _fast_anything_load() or normalize_ledger_date
+del _fast_anything_load
+# <<< fast-anything: extractors.ledger.dates.normalize_ledger_date <<<

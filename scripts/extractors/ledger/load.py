@@ -133,6 +133,9 @@ def load_request_ledger(
     skipped_unstamped = 0
     skipped_duplicate = 0
 
+    # 2자리 연도 상한(보통 올해+1). 행 루프에서 달력을 읽지 않도록 1회 계산해 전달한다.
+    ref_year = datetime.date.today().year + 1
+
     for y in target_sheets:
         ws = wb[y]
         header_map = build_header_map(ws)
@@ -189,9 +192,9 @@ def load_request_ledger(
                     continue
             seen_ids.add(ledger_id)
 
-            req_d = normalize_ledger_date(gv(*A["request_date"]), y)
-            dline = normalize_ledger_date(gv(*A["deadline"]), y)
-            sub_d = normalize_ledger_date(gv(*A["submit_date"]), y)
+            req_d = normalize_ledger_date(gv(*A["request_date"]), y, ref_year)
+            dline = normalize_ledger_date(gv(*A["deadline"]), y, ref_year)
+            sub_d = normalize_ledger_date(gv(*A["submit_date"]), y, ref_year)
 
             # Linking logic
             linked_did = ""

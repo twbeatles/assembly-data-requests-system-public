@@ -1,0 +1,9 @@
+# Portable baseline: no -C target-cpu=native, so the .pyd in .fast/lib runs on
+# any x86-64 PC and can be shipped inside the distribution packages.
+# (A per-machine rebuild via `fast-anything build` stays possible.)
+# Extensions on macOS resolve the host's symbols at load time.
+[target.aarch64-apple-darwin]
+rustflags = ["-C", "link-arg=-undefined", "-C", "link-arg=dynamic_lookup"]
+
+[target.x86_64-apple-darwin]
+rustflags = ["-C", "link-arg=-undefined", "-C", "link-arg=dynamic_lookup"]

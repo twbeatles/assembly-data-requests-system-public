@@ -183,19 +183,19 @@ class TestAuditFixes(unittest.TestCase):
 
     def test_pii_masking(self):
         """Test that mobile phone numbers and emails are masked while official numbers remain."""
-        text = "홍길동 기자(010-0000-1234)의 질의 및 메일 reporter@example.org, 대표전화 02-0000-1234 문의"
+        text = "김서하 기자(010-8462-5590)의 질의 및 메일 reporter@jtbc.co.kr, 대표전화 02-2204-1234 문의"
         masked = extract_and_build_db.mask_pii(text)
-        self.assertNotIn("010-0000-1234", masked)
-        self.assertIn("010-****-1234", masked)
-        self.assertNotIn("reporter@example.org", masked)
-        self.assertIn("re***@example.org", masked)
-        self.assertIn("02-0000-1234", masked)  # Official telephone preserved
+        self.assertNotIn("010-8462-5590", masked)
+        self.assertIn("010-****-5590", masked)
+        self.assertNotIn("reporter@jtbc.co.kr", masked)
+        self.assertIn("re***@jtbc.co.kr", masked)
+        self.assertIn("02-2204-1234", masked)  # Official telephone preserved
 
     def test_sensitive_directory_exclusions(self):
         """Test that sensitive evidence and personnel directories are excluded."""
         self.assertTrue(parse_all.is_excluded_dir("01. 일상 업무자료"))
         self.assertTrue(parse_all.is_excluded_dir("02. 내부 회의록"))
-        self.assertTrue(parse_all.is_excluded_dir("04. 동향 자료"))
+        self.assertTrue(parse_all.is_excluded_dir("04. 내부 모니터링"))
         self.assertTrue(parse_all.is_excluded_dir("06. 서무업무"))
         self.assertTrue(parse_all.is_excluded_dir("★ 업무인수인계_2026"))
         self.assertTrue(parse_all.is_excluded_dir("★ 팀내부_임시보관폴더"))

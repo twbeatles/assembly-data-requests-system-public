@@ -20,12 +20,12 @@ cast(Any, sys.stdout).reconfigure(encoding="utf-8")
 
 SCRIPTS_DIR = Path(__file__).resolve().parent
 SYSTEM_DIR = SCRIPTS_DIR.parent
-PARENT_DIR = SYSTEM_DIR.parent
 
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
 import package_distribution
+import system_config
 import write_all_bats
 from template_renderer import DashboardRenderer
 
@@ -162,6 +162,55 @@ def verify_strict_code_parity(dept_path: Path, univ_path: Path) -> bool:
         return False
 
 
+def verify_fast_binaries(dept_path: Path, univ_path: Path) -> bool:
+    """원본 `.fast/lib`와 양 배포본의 Rust 번들이 같은지 검증한다.
+
+    교체 블록이 참조하는 `fa_*` 모듈의 `.pyd`가 배포본에 없으면
+    그 배포본은 Python 폴백으로 동작한다(기능은 동일, 속도만 원상복귀).
+    ABI는 abi3-py310 그대로라 Python 3.9 PC에서도 ImportError → 폴백이다.
+    """
+    import json
+
+    sys.path.insert(0, str(SCRIPTS_DIR))
+    try:
+        from distribution.copy import fast_binary_modules
+    finally:
+        sys.path.remove(str(SCRIPTS_DIR))
+
+    wanted = fast_binary_modules(SCRIPTS_DIR)
+    src_lib = SYSTEM_DIR / ".fast" / "lib"
+    ok = True
+    for module in sorted(wanted):
+        src = src_lib / f"{module}.pyd"
+        if not src.exists():
+            print(f"  - 원본 바이너리 없음 (번들 제외, 폴백): {module}")
+            continue
+        h_src = sha256_file(src)
+        for dist_path, name in ((dept_path, "부서배포본"), (univ_path, "범용배포본")):
+            bundled = dist_path / ".fast" / "lib" / src.name
+            if not bundled.exists() or sha256_file(bundled) != h_src:
+                print(f"  ❌ {name} Rust 번들 불일치/누락: {src.name}")
+                ok = False
+    for dist_path, name in ((dept_path, "부서배포본"), (univ_path, "범용배포본")):
+        manifest = dist_path / ".fast" / "BUILD_MANIFEST.json"
+        if not manifest.exists():
+            print(f"  ❌ {name} 매니페스트 누락: .fast/BUILD_MANIFEST.json")
+            ok = False
+            continue
+        try:
+            data = json.loads(manifest.read_text(encoding="utf-8"))
+            print(
+                f"  ✓ {name} 매니페스트: {len(data.get('binaries', []))}종, "
+                f"{data.get('cpu', '?')}"
+            )
+        except Exception as e:
+            print(f"  ❌ {name} 매니페스트 파싱 실패: {e}")
+            ok = False
+    if ok:
+        print(f"  ✓ Rust 번들 {len(wanted)}종 참조분 SHA256 무결성 확인 완료")
+    return ok
+
+
 def sync_all():
     start_t = time.time()
     print("=" * 65)
@@ -170,7 +219,12 @@ def sync_all():
     print(f"📍 원본 프로젝트: {SYSTEM_DIR.name}")
 
     dept_dist_path = SYSTEM_DIR / "배포용_자료요구_통합검색시스템"
-    univ_dist_path = PARENT_DIR / "국회자료요구_스마트시스템_범용배포용"
+    # 범용 패키지 경로는 build_universal_package와 같은 판정(불변 조건 12)을 쓴다.
+    # 예전처럼 PARENT_DIR에 고정하면 빌드가 만든 패키지가 아닌 빈 곳을 검증한다.
+    univ_dist_path = (
+        system_config.find_workspace_root(SYSTEM_DIR)
+        / "국회자료요구_스마트시스템_범용배포용"
+    )
 
     # Execute package distribution (orchestrates both department and universal packages)
     package_distribution.main()
@@ -182,9 +236,13 @@ def sync_all():
     # Strict SHA256 code parity verification
     ok_parity = verify_strict_code_parity(dept_dist_path, univ_dist_path)
 
+    # Rust binary bundle parity verification
+    print("\n🔬 [정밀 검증] Rust 가속 번들(.fast/lib) SHA256 대조")
+    ok_fast = verify_fast_binaries(dept_dist_path, univ_dist_path)
+
     elapsed = time.time() - start_t
     print("\n" + "=" * 65)
-    if ok_dept and ok_univ and ok_parity:
+    if ok_dept and ok_univ and ok_parity and ok_fast:
         print(
             f"🎉 모든 배포용 패키지 동기화 및 100% 코드 동일성 검증 완료! (소요시간: {elapsed:.2f}초)"
         )
@@ -195,7 +253,7 @@ def sync_all():
             "⚠️ 일부 항목에 불일치 또는 누락이 발견되었습니다. 상단 검증 로그를 확인하세요."
         )
     print("=" * 65)
-    return ok_dept and ok_univ and ok_parity
+    return ok_dept and ok_univ and ok_parity and ok_fast
 
 
 if __name__ == "__main__":

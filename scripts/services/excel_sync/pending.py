@@ -1,7 +1,6 @@
 # -*- coding: utf-8 -*-
 import datetime
 import json
-import os
 import sqlite3
 import sys
 import time
@@ -9,7 +8,7 @@ import uuid
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from file_lock import file_lock, unique_tmp_path
+from file_lock import file_lock, replace_atomic, unique_tmp_path
 
 SCRIPTS_DIR = Path(__file__).resolve().parents[2]
 if str(SCRIPTS_DIR) not in sys.path:
@@ -54,7 +53,14 @@ class PendingQueueMixin(_HostBase_PendingQueueMixin):  # pyright: ignore[reportG
         if not operations:
             return True
         with self._pending_lock:
-            with file_lock(self._pending_path()):
+            with file_lock(self._pending_path()) as locked:
+                if not locked:
+                    # 잠금 없이 합치면 상대 프로세스의 적재가 사라진다. 이번 주기는
+                    # 건너뛰고 outbox 승인을 보류한다(다음 flush가 다시 시도한다).
+                    print(
+                        "[엑셀 동기화 큐 경고] 큐 잠금을 잡지 못해 outbox 회수를 미룹니다."
+                    )
+                    return False
                 self._refresh_pending_queue()
                 known = {op.get("operation_id") for op in self._pending_queue}
                 self._pending_queue.extend(
@@ -207,7 +213,7 @@ class PendingQueueMixin(_HostBase_PendingQueueMixin):  # pyright: ignore[reportG
             tmp.write_text(
                 json.dumps(self._pending_queue, ensure_ascii=False), encoding="utf-8"
             )
-            os.replace(tmp, p)
+            replace_atomic(tmp, p)
             self._queue_signature = self._queue_file_signature()
             self._persisted_operation_ids = {
                 op.get("operation_id") for op in self._pending_queue
@@ -233,7 +239,14 @@ class PendingQueueMixin(_HostBase_PendingQueueMixin):  # pyright: ignore[reportG
 
     def _enqueue_pending(self, item: Dict[str, Any], action: str) -> bool:
         with self._pending_lock:
-            with file_lock(self._pending_path()):
+            with file_lock(self._pending_path()) as locked:
+                if not locked:
+                    # 잠금 없이 적재하면 상대 프로세스의 작업을 덮어쓴다. 실패로
+                    # 돌려 호출자가 정직하게 보고하게 한다(다음 시도가 다시 적재한다).
+                    print(
+                        "[엑셀 동기화 큐 경고] 큐 잠금을 잡지 못해 적재하지 못했습니다."
+                    )
+                    return False
                 self._refresh_pending_queue()
                 self._pending_queue.append(self._new_operation(item, action))
                 return self._save_pending_queue()
@@ -615,14 +628,17 @@ class PendingQueueMixin(_HostBase_PendingQueueMixin):  # pyright: ignore[reportG
             return
         retired = applied_ids | {op.get("operation_id") for op in conflicts + expired}
         with self._pending_lock:
-            with file_lock(self._pending_path()):
+            with file_lock(self._pending_path()) as locked:
+                if not locked:
+                    # 잠금 없이 정리하면 flush 도중 들어온 작업이 사라진다.
+                    # 이번 주기는 건너뛴다(큐는 그대로, 다음 flush가 다시 시도한다).
+                    print("[엑셀 동기화 큐 경고] 큐 잠금을 잡지 못해 정리를 미룹니다.")
+                    return
                 # flush 도중 다른 프로세스가 적재한 작업이 있으면 함께 살린다.
                 self._refresh_pending_queue()
                 previous_queue = self._pending_queue
                 self._pending_queue = [
-                    op
-                    for op in previous_queue
-                    if op.get("operation_id") not in retired
+                    op for op in previous_queue if op.get("operation_id") not in retired
                 ]
                 if not self._save_pending_queue():
                     self._pending_queue = previous_queue
@@ -652,7 +668,12 @@ class PendingQueueMixin(_HostBase_PendingQueueMixin):  # pyright: ignore[reportG
             # 읽고-추가하고-쓰는 사이에 화면의 재시도·삭제가 끼어들면 한쪽 변경이 사라진다.
             # 스레드 락에 더해 프로세스 간 파일 잠금도 건다(ISSUE-001).
             with self._failed_lock:
-                with file_lock(path):
+                with file_lock(path) as locked:
+                    if not locked:
+                        print(
+                            f"[보류 큐 격리 경고] 격리 파일 잠금을 잡지 못했습니다 ({path})"
+                        )
+                        return False
                     existing = self._quarantined_operations()
                     known = {op.get("operation_id") for op in existing}
                     existing.extend(
@@ -663,7 +684,7 @@ class PendingQueueMixin(_HostBase_PendingQueueMixin):  # pyright: ignore[reportG
                         json.dumps(existing, ensure_ascii=False, indent=2),
                         encoding="utf-8",
                     )
-                    os.replace(tmp, path)
+                    replace_atomic(tmp, path)
         except Exception as e:
             print(f"[보류 큐 격리 경고] 실패 작업 기록 실패 ({path}): {e}")
             return False
@@ -716,13 +737,18 @@ class PendingQueueMixin(_HostBase_PendingQueueMixin):  # pyright: ignore[reportG
         tmp = unique_tmp_path(path)
         try:
             ensure_writable(path, "엑셀 격리 작업 파일")
-            with file_lock(path):
+            with file_lock(path) as locked:
+                if not locked:
+                    print(
+                        f"[보류 큐 격리 경고] 격리 파일 잠금을 잡지 못했습니다 ({path})"
+                    )
+                    return False
                 if operations:
                     tmp.write_text(
                         json.dumps(operations, ensure_ascii=False, indent=2),
                         encoding="utf-8",
                     )
-                    os.replace(tmp, path)
+                    replace_atomic(tmp, path)
                 elif path.exists():
                     path.unlink()
             return True
@@ -759,12 +785,20 @@ class PendingQueueMixin(_HostBase_PendingQueueMixin):  # pyright: ignore[reportG
             }
             revived["attempts"] = 0
             with self._pending_lock:
-                with file_lock(self._pending_path()):
+                with file_lock(self._pending_path()) as locked:
+                    if not locked:
+                        return {
+                            "success": False,
+                            "error": "보류 큐 잠금을 잡지 못했습니다.",
+                        }
                     self._refresh_pending_queue()
                     self._pending_queue.append(revived)
                     if not self._save_pending_queue():
                         self._pending_queue.remove(revived)
-                        return {"success": False, "error": "보류 큐를 저장하지 못했습니다."}
+                        return {
+                            "success": False,
+                            "error": "보류 큐를 저장하지 못했습니다.",
+                        }
             if not self._write_quarantine_file(rest):
                 return {
                     "success": False,

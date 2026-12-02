@@ -226,16 +226,18 @@ class TestLedgerDateNormalization(unittest.TestCase):
             "26.9.10",
             "9/10(수)",
         ):
-            self.assertEqual(normalize_ledger_date(text, "2026"), "2026-09-10", text)
-            self.assertEqual(coerce_ledger_date(text, "2026"), "2026-09-10", text)
+            self.assertEqual(
+                normalize_ledger_date(text, "2026", 2027), "2026-09-10", text
+            )
+            self.assertEqual(coerce_ledger_date(text, "2026", 2027), "2026-09-10", text)
 
     def test_unreadable_or_impossible(self):
-        self.assertEqual(normalize_ledger_date("즉시", "2026"), "즉시")
-        self.assertIsNone(coerce_ledger_date("즉시", "2026"))
-        self.assertIsNone(coerce_ledger_date("2026-02-30", "2026"))
-        self.assertIsNone(coerce_ledger_date("2026.13.1", "2026"))
-        self.assertEqual(coerce_ledger_date("", "2026"), "")
-        self.assertEqual(coerce_ledger_date(None, "2026"), "")
+        self.assertEqual(normalize_ledger_date("즉시", "2026", 2027), "즉시")
+        self.assertIsNone(coerce_ledger_date("즉시", "2026", 2027))
+        self.assertIsNone(coerce_ledger_date("2026-02-30", "2026", 2027))
+        self.assertIsNone(coerce_ledger_date("2026.13.1", "2026", 2027))
+        self.assertEqual(coerce_ledger_date("", "2026", 2027), "")
+        self.assertEqual(coerce_ledger_date(None, "2026", 2027), "")
 
 
 @unittest.skipUnless(NODE, "node가 없어 대시보드 JS 실행 테스트를 건너뜁니다")

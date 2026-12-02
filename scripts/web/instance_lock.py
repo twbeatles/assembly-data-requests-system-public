@@ -112,12 +112,8 @@ class ServerInstanceLock:
             finally:
                 stream.seek(0)
                 if os.name == "nt":
-                    import msvcrt
-
                     msvcrt.locking(stream.fileno(), msvcrt.LK_UNLCK, 1)
                 else:
-                    import fcntl
-
                     fcntl.flock(stream.fileno(), fcntl.LOCK_UN)
 
     def _write(self, info: dict, exclusive: bool):

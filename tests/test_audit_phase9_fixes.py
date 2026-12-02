@@ -583,17 +583,16 @@ class TestLedgerConcurrency(LedgerFixtureMixin, unittest.TestCase):
             [["REQ-2026-001", "1", "김의원", "자료A", "작성중", "일반", ""]]
         )
         svc = self.sync_service()
-        with svc._pending_lock:
-            svc._enqueue_pending(
-                {
-                    "ledger_id": "REQ-2026-900",
-                    "year": "2026",
-                    "seq_no": "90",
-                    "requester": "보류의원",
-                    "title": "보류로 들어온 자료",
-                },
-                "insert",
-            )
+        svc._enqueue_pending(
+            {
+                "ledger_id": "REQ-2026-900",
+                "year": "2026",
+                "seq_no": "90",
+                "requester": "보류의원",
+                "title": "보류로 들어온 자료",
+            },
+            "insert",
+        )
 
         # load~save 사이에 지연을 넣어 실제 대형 워크북의 인터리브를 재현한다.
         real_load = openpyxl.load_workbook
@@ -640,16 +639,15 @@ class TestLedgerConcurrency(LedgerFixtureMixin, unittest.TestCase):
             [["REQ-2026-001", "1", "김의원", "자료A", "작성중", "일반", ""]]
         )
         svc = self.sync_service()
-        with svc._pending_lock:
-            svc._enqueue_pending(
-                {
-                    "ledger_id": "REQ-2026-900",
-                    "year": "2026",
-                    "requester": "보류의원",
-                    "title": "보류 자료",
-                },
-                "insert",
-            )
+        svc._enqueue_pending(
+            {
+                "ledger_id": "REQ-2026-900",
+                "year": "2026",
+                "requester": "보류의원",
+                "title": "보류 자료",
+            },
+            "insert",
+        )
 
         inside = []
         max_concurrent = []
@@ -703,25 +701,24 @@ class TestQueueAndGuards(LedgerFixtureMixin, unittest.TestCase):
             [["REQ-2026-001", "1", "김의원", "자료A", "작성중", "일반", ""]]
         )
         svc = self.sync_service()
-        with svc._pending_lock:
-            svc._enqueue_pending(
-                {
-                    "ledger_id": "REQ-2026-BAD",
-                    "year": "2026",
-                    "requester": "실패의원",
-                    "title": "영구 실패",
-                },
-                "insert",
-            )
-            svc._enqueue_pending(
-                {
-                    "ledger_id": "REQ-2026-002",
-                    "year": "2026",
-                    "requester": "정상의원",
-                    "title": "뒤에 밀린 정상 작업",
-                },
-                "insert",
-            )
+        svc._enqueue_pending(
+            {
+                "ledger_id": "REQ-2026-BAD",
+                "year": "2026",
+                "requester": "실패의원",
+                "title": "영구 실패",
+            },
+            "insert",
+        )
+        svc._enqueue_pending(
+            {
+                "ledger_id": "REQ-2026-002",
+                "year": "2026",
+                "requester": "정상의원",
+                "title": "뒤에 밀린 정상 작업",
+            },
+            "insert",
+        )
 
         real_apply = svc._apply_to_excel
 

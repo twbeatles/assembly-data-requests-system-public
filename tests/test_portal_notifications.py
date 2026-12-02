@@ -30,20 +30,34 @@ class NotificationCase(unittest.TestCase):
         with store.connect(self.db, write=True) as conn:
             conn.execute("INSERT INTO scopes VALUES ('team1', '취합1팀', 'team')")
             conn.execute("INSERT INTO scopes VALUES ('deptA', 'A부서', 'department')")
-            conn.execute("INSERT INTO accounts(login, password, enabled) VALUES ('uA', 'x', 1)")
-            conn.execute("INSERT INTO accounts(login, password, enabled) VALUES ('lead', 'x', 1)")
+            conn.execute(
+                "INSERT INTO accounts(login, password, enabled) VALUES ('uA', 'x', 1)"
+            )
+            conn.execute(
+                "INSERT INTO accounts(login, password, enabled) VALUES ('lead', 'x', 1)"
+            )
             conn.execute("INSERT INTO grants VALUES ('uA', 'deptA', 'department')")
             conn.execute("INSERT INTO grants VALUES ('lead', 'team1', 'lead')")
             conn.execute(
                 "INSERT INTO requests(team, title, requester, instructions, due, status) "
-                "VALUES ('team1', '요구', '의원', '내역', '2026-09-03', 'collecting')")
+                "VALUES ('team1', '요구', '의원', '내역', '2026-09-03', 'collecting')"
+            )
             self.rid = conn.execute("SELECT last_insert_rowid()").fetchone()[0]
             conn.execute(
                 "INSERT INTO assignments(request_id, department, due, status) "
-                "VALUES (?, 'deptA', '2026-09-01', 'open')", (self.rid,))
+                "VALUES (?, 'deptA', '2026-09-01', 'open')",
+                (self.rid,),
+            )
             self.aid = conn.execute("SELECT last_insert_rowid()").fetchone()[0]
-            store.event(conn, "uA", "부서 제출", self.rid, self.aid,
-                        notify="assignment", message="제출했습니다")
+            store.event(
+                conn,
+                "uA",
+                "부서 제출",
+                self.rid,
+                self.aid,
+                notify="assignment",
+                message="제출했습니다",
+            )
 
     def tearDown(self):
         shutil.rmtree(self.temp_dir, ignore_errors=True)
@@ -61,17 +75,23 @@ class NotificationCase(unittest.TestCase):
     def test_dispatch_log_backend_sends_to_current_grants(self):
         stats = notifications.dispatch_pending(self.db, backend="log")
         self.assertEqual(stats, {"sent": 1, "skipped": 0, "failed": 0, "dead": 0})
-        lines = Path(str(self.db) + ".notifications.log").read_text(
-            encoding="utf-8").strip().splitlines()
+        lines = (
+            Path(str(self.db) + ".notifications.log")
+            .read_text(encoding="utf-8")
+            .strip()
+            .splitlines()
+        )
         self.assertEqual(len(lines), 1)
         payload = json.loads(lines[0])
         self.assertEqual(payload["path"], "/assignments/%s" % self.aid)
         self.assertIn("uA", payload["recipients"])
         with store.connect(self.db) as conn:
-            status = conn.execute(
-                "SELECT status FROM notification_outbox").fetchone()[0]
+            status = conn.execute("SELECT status FROM notification_outbox").fetchone()[
+                0
+            ]
             audit = conn.execute(
-                "SELECT COUNT(*) FROM events WHERE actor='외부 통지'").fetchone()[0]
+                "SELECT COUNT(*) FROM events WHERE actor='외부 통지'"
+            ).fetchone()[0]
         self.assertEqual(status, "sent")
         self.assertGreaterEqual(audit, 1)
 
@@ -81,8 +101,9 @@ class NotificationCase(unittest.TestCase):
         stats = notifications.dispatch_pending(self.db, backend="log")
         self.assertEqual(stats["skipped"], 1)
         with store.connect(self.db) as conn:
-            status = conn.execute(
-                "SELECT status FROM notification_outbox").fetchone()[0]
+            status = conn.execute("SELECT status FROM notification_outbox").fetchone()[
+                0
+            ]
         self.assertEqual(status, "skipped")
 
     def test_webhook_failure_retries_then_dies(self):
@@ -92,21 +113,35 @@ class NotificationCase(unittest.TestCase):
             notifications.dispatch_pending(self.db, backend="webhook")
         with store.connect(self.db) as conn:
             row = conn.execute(
-                "SELECT status, attempts FROM notification_outbox").fetchone()
+                "SELECT status, attempts FROM notification_outbox"
+            ).fetchone()
         self.assertEqual(row["status"], "dead")
         self.assertEqual(row["attempts"], 5)
 
     def test_notify_dispatch_cli_runs(self):
         proc = subprocess.run(
-            [sys.executable, "-m", "collection_portal", "--db", str(self.db),
-             "notify-dispatch", "--backend", "log"],
-            capture_output=True, text=True, cwd=str(SCRIPTS_DIR), timeout=120,
-            stdin=subprocess.DEVNULL)
+            [
+                sys.executable,
+                "-m",
+                "collection_portal",
+                "--db",
+                str(self.db),
+                "notify-dispatch",
+                "--backend",
+                "log",
+            ],
+            capture_output=True,
+            text=True,
+            cwd=str(SCRIPTS_DIR),
+            timeout=120,
+            stdin=subprocess.DEVNULL,
+        )
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertIn("성공", proc.stdout)
         with store.connect(self.db) as conn:
-            status = conn.execute(
-                "SELECT status FROM notification_outbox").fetchone()[0]
+            status = conn.execute("SELECT status FROM notification_outbox").fetchone()[
+                0
+            ]
         self.assertEqual(status, "sent")
 
     def test_webhook_success_posts_payload(self):
@@ -135,7 +170,8 @@ class NotificationCase(unittest.TestCase):
         self.addCleanup(worker.join, 10)
         self.addCleanup(server.shutdown)
         os.environ["COLLECTION_NOTIFY_WEBHOOK"] = (
-            "http://127.0.0.1:%d/hook" % server.server_port)
+            "http://127.0.0.1:%d/hook" % server.server_port
+        )
         self.addCleanup(os.environ.pop, "COLLECTION_NOTIFY_WEBHOOK")
         stats = notifications.dispatch_pending(self.db, backend="webhook")
         self.assertEqual(stats["sent"], 1)

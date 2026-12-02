@@ -18,6 +18,7 @@ import system_config
 WORKSPACE_ROOT = system_config.find_workspace_root(SYSTEM_DIR)
 import create_ledger_template
 import write_all_bats
+from distribution.copy import copy_fast_binaries
 from universal_pkg.content import (
     HTML_MANUAL_CONTENT_UNIVERSAL,
     README_TXT_CONTENT_UNIVERSAL,
@@ -70,11 +71,18 @@ def build_universal_package(target_dir: Optional[Path] = None) -> Path:
         "docs/COLLECTION_PORTAL_OPERATIONS.md",
         "docs/COLLECTION_PORTAL_STATUS.md",
         "docs/COLLECTION_PORTAL_FLOW_REVIEW.md",
+        "docs/PRODUCTION_AUTH_HARDENING_PLAN.md",
         "docs/collection-portal-openapi.yaml",
     ):
+        # 공개본에는 내부 전용 문서가 없어(EXCLUDE_FILES) 복사 대상이 없을 수 있다.
+        # 있는 것만 복사하고 없으면 건너뛴다. 원본에서는 전부 있어 동작이 같다.
+        src_doc = SYSTEM_DIR / relative_path
+        if not src_doc.exists():
+            print(f"  - 문서 없음, 건너뜀: {relative_path}")
+            continue
         destination = target_dir / relative_path
         destination.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(SYSTEM_DIR / relative_path, destination)
+        shutil.copy2(src_doc, destination)
     print("✓ 포털 실행 의존성 및 운영 문서 복사 완료")
 
     # 2. Config.json (Universal default)
@@ -201,6 +209,11 @@ def build_universal_package(target_dir: Optional[Path] = None) -> Path:
         README_TXT_CONTENT_UNIVERSAL, encoding="utf-8-sig"
     )
     print("✓ 사용설명서 HTML 및 README 텍스트 작성 완료")
+
+    # 7b. Rust 가속 바이너리 번들 (.fast/lib -> <배포본>/.fast/lib)
+    # 상대 경로가 원본과 같아 교체 블록 로더가 그대로 동작한다.
+    # 바이너리가 없거나 Python 3.9 환경이면 ImportError → Python 폴백이다.
+    copy_fast_binaries(target_dir, scripts_src)
 
     # 8. Clean Database & Dashboard
     build_clean_database(target_dir)

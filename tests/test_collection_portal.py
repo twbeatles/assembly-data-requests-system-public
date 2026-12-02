@@ -441,8 +441,8 @@ def test_hancom_templates_submissions_and_finals_preserve_original_bytes(pilot):
             "POST",
             "/assignments/3/submit",
             draft,
-            version=field(draft, "version"),
             contact="담당자 02-000-0000",
+            version=field(draft, "version"),
             na="1",
             upload=("원본.hwp", submitted),
         )[0]
@@ -453,8 +453,8 @@ def test_hancom_templates_submissions_and_finals_preserve_original_bytes(pilot):
             "POST",
             "/assignments/3/submit",
             draft,
-            version=field(draft, "version"),
             contact="담당자 02-000-0000",
+            version=field(draft, "version"),
             upload=("부서 답변.hwp", submitted),
         )[0]
         == 303
@@ -688,8 +688,8 @@ def test_dual_role_cannot_approve_own_submission(pilot):
             "POST",
             "/assignments/1/submit",
             page,
-            version=field(page, "version"),
             contact="담당자 02-000-0000",
+            version=field(page, "version"),
             body="본인 제출",
         )[0]
         == 303
@@ -723,8 +723,8 @@ def test_portal_filters_and_retains_reply_when_attachment_is_rejected(pilot):
         "POST",
         "/assignments/1/submit",
         page,
-        version=field(page, "version"),
         contact="담당자 02-000-0000",
+        version=field(page, "version"),
         body="보존할 답변 <초안>",
         upload=("실패.pdf", b"not pdf"),
     )
@@ -790,8 +790,8 @@ def test_search_scope_includes_only_the_actors_authorized_department_content(pil
             "POST",
             "/assignments/2/submit",
             submission,
-            version=field(submission, "version"),
             contact="담당자 02-000-0000",
+            version=field(submission, "version"),
             body="운영제출문구",
             upload=("운영증빙자료.txt", b"submitted"),
         )[0]
@@ -966,8 +966,8 @@ def test_workflow_notices_open_authorized_task_and_keep_separate_read_receipts(p
             "POST",
             "/assignments/1/submit",
             draft,
-            version=field(draft, "version"),
             contact="담당자 02-000-0000",
+            version=field(draft, "version"),
             body="제출 문구",
         )[0]
         == 303

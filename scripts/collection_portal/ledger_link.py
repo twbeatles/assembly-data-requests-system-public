@@ -13,6 +13,7 @@
 * 실패해도 포털 트랜잭션을 깨지 않는다. `failed`로 남기고 `ledger?auto=1`로 재시도한다.
 """
 
+import datetime
 import json
 from pathlib import Path
 from typing import Any, Dict, Optional
@@ -41,10 +42,16 @@ def _normalize(desired: Dict[str, str], year: str) -> Dict[str, str]:
     out = {
         "title": mask_pii(_clean(desired.get("title"))),
         "requester": mask_pii(_clean(desired.get("requester"))),
-        "deadline": coerce_ledger_date(desired.get("deadline"), year) or "",
+        "deadline": coerce_ledger_date(
+            desired.get("deadline"), year, datetime.date.today().year + 1
+        )
+        or "",
         "details": mask_pii(_clean(desired.get("details"))),
         "note": mask_pii(_clean(desired.get("note"))),
-        "submit_date": coerce_ledger_date(desired.get("submit_date"), year) or "",
+        "submit_date": coerce_ledger_date(
+            desired.get("submit_date"), year, datetime.date.today().year + 1
+        )
+        or "",
     }
     return out
 

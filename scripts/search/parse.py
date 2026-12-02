@@ -138,3 +138,28 @@ def build_fts_match(kw: str, use_synonyms: bool = False) -> str:
             expr += f' NOT "{n}"'
         groups.append(expr)
     return " OR ".join(groups)
+
+
+# >>> fast-anything: search.parse._expand_terms >>>
+# Uses the verified Rust port. FAST_ANYTHING_DISABLE=1 runs the Python above instead.
+# Undo with:  fast-anything disable search.parse._expand_terms
+def _fast_anything_load():  # pyright: ignore[reportRedeclaration]
+    import os, sys  # noqa: E401, I001
+
+    if os.environ.get("FAST_ANYTHING_DISABLE"):
+        return None
+    lib = os.path.normpath(
+        os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../.fast/lib")
+    )
+    if lib not in sys.path:
+        sys.path.append(lib)
+    try:
+        from fa_search_parse__expand_terms import _expand_terms  # pyright: ignore[reportMissingImports]
+    except ImportError:
+        return None
+    return _expand_terms
+
+
+_expand_terms = _fast_anything_load() or _expand_terms
+del _fast_anything_load
+# <<< fast-anything: search.parse._expand_terms <<<

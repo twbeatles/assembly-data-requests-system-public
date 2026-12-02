@@ -275,9 +275,7 @@ class TestAuditImprovements(unittest.TestCase):
 
         # 2. The repo's bat set equals the generator's bat set: stale
         # expectations ("4 batch files") and undocumented bats both fail here.
-        repo_bats = {
-            p.name for p in SYSTEM_DIR.glob("*.bat") if p.name[:2].isdigit()
-        }
+        repo_bats = {p.name for p in SYSTEM_DIR.glob("*.bat") if p.name[:2].isdigit()}
         generated_names = {name for name, _ in all_bats}
         self.assertEqual(repo_bats, generated_names)
 
